@@ -3,9 +3,8 @@
 // POST /api/auth/login — Secure officer authentication with audit tracking
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
-import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
-import { verifyPassword, createSession, logAuditEvent, getEffectivePermissions, ROLE_PERMISSIONS, type Role } from "@/services/authService";
+import { verifyPassword, createSession, logAuditEvent, getEffectivePermissions } from "@/services/authService";
 
 export const runtime = "nodejs";
 
@@ -15,7 +14,7 @@ export async function POST(request: NextRequest) {
     const identifier = body.identifier || body.badgeNumber || body.email;
     const password = body.password;
 
-    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "103.45.67.89";
+    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || null;
     const userAgent = request.headers.get("user-agent") || "Rakshak-Workstation";
 
     if (!identifier || !password) {
@@ -37,34 +36,6 @@ export async function POST(request: NextRequest) {
       console.error("[POST /api/auth/login] Database query error:", dbErr);
       throw new Error(`Database connection or table error: ${dbErr?.message || String(dbErr)}`);
     });
-
-    if (!officer) {
-      // Auto-provision initial administrator if officer table is empty (e.g. freshly deployed database)
-      try {
-        const count = await p.officer.count().catch(() => 0);
-        if (count === 0) {
-          const salt = await bcrypt.genSalt(10);
-          const passwordHash = await bcrypt.hash("Rakshak@2026!", salt);
-          await p.officer.create({
-            data: {
-              badgeNumber: "DL-CYBER-001",
-              name: "Aryan Tripathi",
-              email: "aryan.tripathi@cybercrime.gov.in",
-              passwordHash,
-              designation: "Chief Cyber Crime Administrator & Lead Investigator",
-              role: "ADMIN",
-              jurisdiction: "Delhi NCR",
-              unit: "Cyber Crime Special Cell Headquarters",
-              status: "ACTIVE",
-            },
-          }).catch(() => {});
-
-          if (identifier === "DL-CYBER-001" || identifier.toLowerCase() === "aryan.tripathi@cybercrime.gov.in") {
-            officer = await p.officer.findFirst({ where: { badgeNumber: "DL-CYBER-001" } });
-          }
-        }
-      } catch (_) {}
-    }
 
     if (!officer) {
       await logAuditEvent({

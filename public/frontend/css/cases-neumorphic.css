@@ -556,7 +556,7 @@ html, body.neu-cases-body {
   flex: 1;
   padding: 30px 32px 48px 32px;
   display: grid;
-  grid-template-columns: minmax(620px, 1.55fr) minmax(380px, 460px);
+  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 420px);
   gap: 28px;
   max-width: 1680px;
   margin: 0 auto;

@@ -8,11 +8,16 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireAuth } from "@/lib/apiAuth";
+import { getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   try {
+    const authCheck = await requireAuth(request, ["entities:view", "entity:read"]);
+    if (authCheck.error) return authCheck.error;
+
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q")?.trim() || "";
     const entityType = searchParams.get("entityType")?.trim() || "";
@@ -25,8 +30,11 @@ export async function GET(request: NextRequest) {
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get("limit") || "50", 10)));
     const skip = (page - 1) * limit;
 
-    // Build Prisma filter conditions
-    const whereConditions: any = {};
+    // Build Prisma filter conditions with department tenancy scoping
+    const deptFilter = getDepartmentScopeFilter(authCheck.officer);
+    const whereConditions: any = {
+      evidence: { case: deptFilter },
+    };
 
     // Entity type filter
     if (entityType && entityType !== "ALL") {

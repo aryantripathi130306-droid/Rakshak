@@ -8,6 +8,9 @@ import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import JSZip from "jszip";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
+import { requireCaseAccess } from "@/lib/apiAuth";
+import { canAccessEvidenceAsync } from "@/lib/accessControl";
+import { getEvidenceStorageAdapter } from "@/services/storageAdapter";
 
 export const runtime = "nodejs";
 
@@ -16,22 +19,26 @@ export async function POST(
   { params }: { params: Promise<{ caseId: string }> }
 ) {
   try {
-    const auth = await authenticateOfficer(request);
-    if (!auth) {
+    const { caseId } = await params;
+    const authCheck = await requireCaseAccess(request, caseId, "read:content", [
+      "report:export",
+    ]);
+    if (authCheck.error) return authCheck.error;
+    const auth = { officer: authCheck.officer };
+
+    const body = await request.json().catch(() => ({}));
+    const format = (body.format || "JSON").toUpperCase();
+    if (!["JSON", "ZIP", "PDF"].includes(format)) {
       return Response.json(
-        { error: "Authentication required to export case dossier." },
-        { status: 401 }
+        { error: "Invalid export format. Must be one of: JSON, ZIP, PDF." },
+        { status: 400 }
       );
     }
-
-    const { caseId } = await params;
-    const body = await request.json().catch(() => ({}));
-    const format = (body.format || "JSON").toUpperCase(); // "JSON" | "ZIP" | "PDF"
-    const officerName = body.officerName || `${auth.officer.name} (Badge #${auth.officer.badgeNumber})`;
+    const officerName = `${auth.officer.name} (Badge #${auth.officer.badgeNumber})`;
 
     const p = prisma as any;
     const caseRecord = await p.case.findFirst({
-      where: { OR: [{ id: caseId }, { caseNumber: caseId }] },
+      where: { id: authCheck.caseRecord.id },
       include: {
         evidence: {
           include: {
@@ -207,22 +214,36 @@ Requires signature of competent authority before court submission.
 `;
       zip.file("BSA_Section_63_Certificate.txt", certContent);
 
-      // 3. Add raw evidence files where available on disk
-      const uploadsDir = path.join(process.cwd(), "uploads", "raw");
+      // 3. Add raw evidence files where authorized and available in storage
+      const storageAdapter = getEvidenceStorageAdapter();
       const evidenceFolder = zip.folder("evidence");
 
       for (let i = 0; i < evidenceList.length; i++) {
         const ev = evidenceList[i];
         const sanitizedFileName = `${ev.id}_${ev.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-        const diskPath = path.join(uploadsDir, `${ev.sha256Hash}.bin`);
+
+        const evAccess = await canAccessEvidenceAsync(
+          auth.officer,
+          { id: ev.id, caseId: c.id, case: c },
+          "read:binary"
+        );
+        if (!evAccess.allowed) {
+          if (evidenceFolder) {
+            evidenceFolder.file(
+              `${sanitizedFileName}.access-denied.txt`,
+              `Evidence ID: ${ev.id}\nStatus: BINARY_EXCLUDED\nReason: ${evAccess.reason || "Unauthorized binary export"}\n`
+            );
+          }
+          continue;
+        }
 
         try {
-          const fileData = await fs.readFile(diskPath);
+          const readRes = await storageAdapter.retrieveEvidence(ev.sha256Hash, true);
           if (evidenceFolder) {
-            evidenceFolder.file(sanitizedFileName, fileData);
+            evidenceFolder.file(sanitizedFileName, readRes.buffer);
           }
         } catch {
-          // If mock or disk file not written, add placeholder with SHA-256 verification metadata
+          // If disk file not written or hash mismatch, add metadata record without exposing unverified bytes
           if (evidenceFolder) {
             evidenceFolder.file(
               `${sanitizedFileName}.metadata.txt`,

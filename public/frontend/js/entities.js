@@ -323,7 +323,8 @@ function renderTable() {
   }
 
   if (paginationInfo) {
-    paginationInfo.textContent = `Showing 1–${list.length} of 1,248 entities`;
+    const totalCount = entitiesState.allEntities?.length || list.length;
+    paginationInfo.textContent = `Showing 1–${list.length} of ${totalCount} entities`;
   }
 
   list.forEach((item) => {

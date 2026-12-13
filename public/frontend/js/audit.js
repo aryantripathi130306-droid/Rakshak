@@ -628,6 +628,7 @@ async function syncLiveBackend() {
             });
           }
         });
+        state.totalEventsCount = auditData.total ?? state.logs.length;
         if (!state.selectedLogId && state.logs.length > 0) {
           state.selectedLogId = state.logs[0].id;
         }

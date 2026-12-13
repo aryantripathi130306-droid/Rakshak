@@ -7,32 +7,25 @@
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveGraphIntelligence } from "@/services/graphService";
+import { requireCaseAccess } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
   try {
     const { caseId } = await params;
 
-    if (!caseId || typeof caseId !== "string") {
-      return Response.json({ error: "Missing or invalid caseId" }, { status: 400 });
-    }
+    const authCheck = await requireCaseAccess(request, caseId, "read:content", [
+      "syndicate:view",
+      "syndicate:read",
+    ]);
+    if (authCheck.error) return authCheck.error;
+    const { caseRecord } = authCheck;
 
-    // Verify case exists by id OR caseNumber
-    const caseRecord = await prisma.case.findFirst({
-      where: {
-        OR: [{ id: caseId }, { caseNumber: caseId }],
-      },
-      select: { id: true, caseNumber: true, status: true },
-    });
-    if (!caseRecord) {
-      return Response.json({ error: `Case not found: ${caseId}` }, { status: 404 });
-    }
-
-    const graphPayload = await resolveGraphIntelligence(caseRecord.id, prisma);
+    const graphPayload = await resolveGraphIntelligence(caseRecord.id, prisma, undefined, authCheck.officer);
 
     return Response.json(graphPayload, {
       status: 200,

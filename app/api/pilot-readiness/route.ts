@@ -83,8 +83,22 @@ async function saveSignOffs(data: SignOffRecord[]) {
 
 export async function GET(request: NextRequest) {
   try {
+    const authResult = await authenticateOfficer(request);
+    if (!authResult) {
+      return Response.json({ error: "Authentication required to view pilot readiness." }, { status: 401 });
+    }
     const startTime = Date.now();
-    const config = validateEnvironment();
+    let config: any = {
+      databaseUrl: process.env.DATABASE_URL || "",
+      strictAuth: process.env.STRICT_AUTH === "true",
+      isProduction: process.env.NODE_ENV === "production",
+    };
+    let envSecurityError: string | null = null;
+    try {
+      config = validateEnvironment();
+    } catch (envErr: any) {
+      envSecurityError = envErr?.message || "Environment configuration error";
+    }
 
     // 1. Database check
     let dbType = "Local SQLite";
@@ -761,6 +775,12 @@ export async function POST(request: NextRequest) {
     }
 
     const { officer } = authResult;
+    if (!["ADMIN", "SYS_ADMIN", "DEPT_ADMIN", "SUPERVISOR"].includes(officer.role)) {
+      return Response.json(
+        { error: "Forbidden: Only administrative or supervisory officers may record pilot readiness sign-offs." },
+        { status: 403 }
+      );
+    }
     const body = await request.json().catch(() => ({}));
     const { signOffId, status, comments, reviewerName, designation } = body;
 

@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireCaseAccess } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,13 @@ export async function POST(
 ) {
   try {
     const { caseId } = await params;
+    const authCheck = await requireCaseAccess(request, caseId, "write", [
+      "legal:edit",
+      "legal:write",
+    ]);
+    if (authCheck.error) return authCheck.error;
+    const { caseRecord, officer } = authCheck;
+
     const body = await request.json();
     const { evidenceId, section, relevance, rationale, mappedBy } = body;
 
@@ -21,13 +29,6 @@ export async function POST(
         { error: "Missing required fields: evidenceId and section" },
         { status: 400 }
       );
-    }
-
-    const caseRecord = await prisma.case.findFirst({
-      where: { OR: [{ id: caseId }, { caseNumber: caseId }] },
-    });
-    if (!caseRecord) {
-      return Response.json({ error: "Case not found" }, { status: 404 });
     }
 
     // Verify evidence exists and belongs to case

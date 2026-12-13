@@ -198,6 +198,14 @@ async function loadServerData() {
   }
 }
 
+function updateMetricsDisplay() {
+  if (elements.metricTotal) elements.metricTotal.textContent = String(timelineState.metrics.totalEvents || 0);
+  if (elements.metricMilestones) elements.metricMilestones.textContent = String(timelineState.metrics.caseMilestones || 0);
+  if (elements.metricEvidence) elements.metricEvidence.textContent = String(timelineState.metrics.evidenceEvents || 0);
+  if (elements.metricEntities) elements.metricEntities.textContent = String(timelineState.metrics.entityActivities || 0);
+  if (elements.metricSystem) elements.metricSystem.textContent = String(timelineState.metrics.systemActivities || 0);
+}
+
 // ─── RENDERING TIMELINE STREAM ────────────────────────────────────────────────
 export function renderStream() {
   if (!elements.streamTrack) return;

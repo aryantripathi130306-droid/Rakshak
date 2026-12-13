@@ -508,7 +508,13 @@ export function maskIdentifier(value: string, type: string): string {
 // ─── 3. Keyed HMAC Digest for Comparing Sensitive Identifiers ────────────────
 
 export function computeKeyedDigest(value: string, secretKey?: string): string {
-  const secret = secretKey || process.env.RAKSHAK_ENTITY_DIGEST_SECRET || "synthetic_rakshak_digest_key_default";
+  const secret = secretKey || process.env.RAKSHAK_ENTITY_DIGEST_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("[SecurityError] RAKSHAK_ENTITY_DIGEST_SECRET is required in production.");
+    }
+    return crypto.createHmac("sha256", "dev_only_entity_digest_key").update(value).digest("hex");
+  }
   return crypto.createHmac("sha256", secret).update(value).digest("hex");
 }
 

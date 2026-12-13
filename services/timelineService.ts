@@ -107,10 +107,12 @@ function parseIsoTimestamp(raw: string): Date | null {
  * successfully parsed Date. Throws if no format matches.
  */
 export function parseTimestamp(raw: string): Date {
+  // Try explicit Indian/forensic DD/MM/YY and DD-Mon-YYYY formats before native Date
+  // so V8 does not misinterpret DD/MM/YY (when DD <= 12) as MM/DD/YY.
   const parsed =
-    parseIsoTimestamp(raw) ??
     parseWhatsAppTimestamp(raw) ??
-    parseBankSmsTimestamp(raw);
+    parseBankSmsTimestamp(raw) ??
+    parseIsoTimestamp(raw);
   if (!parsed) {
     throw new Error(
       `TimelineService: Unable to parse timestamp "${raw}". ` +

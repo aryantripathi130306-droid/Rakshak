@@ -14,6 +14,7 @@ import path from "path";
 import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import { sha256OfBuffer, isValidSha256 } from "@/lib/crypto";
+import { requireEvidenceAccess } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -24,23 +25,14 @@ export async function POST(
   try {
     const { id } = await params;
 
+    const authCheck = await requireEvidenceAccess(request, id, "verify");
+    if (authCheck.error) return authCheck.error;
+    const evidence = authCheck.evidence;
+
     let body: any = {};
     try {
       body = await request.json();
     } catch {}
-
-    const evidence = await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { sha256Hash: id }],
-      },
-      include: {
-        case: { select: { caseNumber: true, complainantName: true } },
-      },
-    });
-
-    if (!evidence) {
-      return Response.json({ error: `Evidence not found: ${id}` }, { status: 404 });
-    }
 
     if (!isValidSha256(evidence.sha256Hash)) {
       return Response.json({ error: "Corrupted hash format in evidence record." }, { status: 400 });

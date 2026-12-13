@@ -287,10 +287,10 @@ export async function triggerExtraction(id) {
  * POST /api/evidence/:id/ocr — Trigger on-demand forensic OCR
  * @param {string} id
  */
-export async function triggerOcr(id) {
+export async function triggerOcr(id, forceReprocess = false) {
   return apiFetch(`/api/evidence/${encodeURIComponent(id)}/ocr`, {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify({ forceReprocess }),
   });
 }
 
@@ -751,9 +751,10 @@ export async function loginOfficer(identifier, password) {
     body: JSON.stringify({ identifier, password }),
   });
 
-  if (res && res.token) {
+  if (res && res.success) {
     try {
-      localStorage.setItem('rakshak_token', res.token);
+      // Session token is carried via HttpOnly cookie (rakshak_session); never persist bearer token in localStorage.
+      localStorage.removeItem('rakshak_token');
       if (res.officer) {
         localStorage.setItem('rakshak_officer', JSON.stringify(res.officer));
         sessionStorage.setItem('rakshak_user_name', res.officer.name || '');

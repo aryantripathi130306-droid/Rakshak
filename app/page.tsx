@@ -1,6 +1,5 @@
-"use client";
-import InvestigationDashboard from "@/components/InvestigationDashboard";
+import { redirect } from "next/navigation";
 
-export default function Page() {
-  return <InvestigationDashboard />;
+export default function RootPage() {
+  redirect("/frontend/pages/login.html");
 }

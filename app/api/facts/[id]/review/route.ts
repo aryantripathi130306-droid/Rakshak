@@ -3,6 +3,7 @@
 // POST /api/facts/:id/review — Submit human review/correction decision
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
 import { submitFactReviewAsync, type FactReviewDecision } from "@/lib/factReview";
@@ -13,6 +14,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const auth = await authenticateOfficer(request);
@@ -97,4 +99,6 @@ export async function POST(
       { status }
     );
   }
+
+  });
 }

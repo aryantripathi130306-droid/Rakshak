@@ -3,9 +3,14 @@
 // GET /api/facts/:id — Fetch candidate/reviewed fact, history & downstream links
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer } from "@/services/authService";
-import { canAccessDepartmentAsync } from "@/lib/accessControl";
+import {
+  canAccessCaseAsync,
+  canAccessDepartmentAsync,
+  hasPermission,
+} from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
@@ -13,9 +18,35 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const auth = await authenticateOfficer(request);
+
+    if (!auth || !auth.officer) {
+      return Response.json(
+        { error: "Authentication required. Active session missing or expired." },
+        { status: 401 }
+      );
+    }
+
+    if (auth.officer.status !== "ACTIVE") {
+      return Response.json(
+        { error: `Access denied: Officer account is ${auth.officer.status}.` },
+        { status: 403 }
+      );
+    }
+
+    if (
+      !hasPermission(auth.officer.role, "evidence:view") &&
+      !hasPermission(auth.officer.role, "evidence:read:metadata") &&
+      !hasPermission(auth.officer.role, "case:view")
+    ) {
+      return Response.json(
+        { error: "Access denied: Officer lacks evidence/fact viewing permission." },
+        { status: 403 }
+      );
+    }
 
     const fact = await (prisma as any).extractedFact.findUnique({
       where: { id },
@@ -35,31 +66,34 @@ export async function GET(
       return Response.json({ error: `Fact record not found: ${id}` }, { status: 404 });
     }
 
-    if (auth && auth.officer) {
-      if (auth.officer.status === "SUSPENDED") {
-        return Response.json(
-          { error: "Access denied: Officer account is SUSPENDED." },
-          { status: 403 }
-        );
-      }
+    const caseObj = fact.evidence?.case;
+    if (!caseObj) {
+      return Response.json(
+        { error: "Access denied: Fact has no associated authorized case." },
+        { status: 403 }
+      );
+    }
 
-      const caseObj = fact.evidence?.case;
-      if (caseObj) {
-        const hasAccess = await canAccessDepartmentAsync(
-          auth.officer,
-          caseObj.jurisdiction,
-          caseObj.departmentId,
-          { targetCaseId: caseObj.id },
-          prisma
-        );
+    const caseAccess = await canAccessCaseAsync(auth.officer, caseObj, "read:metadata");
+    if (!caseAccess.allowed) {
+      return Response.json(
+        { error: caseAccess.reason || "Access denied: Target evidence belongs to another jurisdiction without an active access grant." },
+        { status: 403 }
+      );
+    }
 
-        if (!hasAccess) {
-          return Response.json(
-            { error: "Access denied: Target evidence belongs to another jurisdiction without an active access grant." },
-            { status: 403 }
-          );
-        }
-      }
+    const deptAllowed = await canAccessDepartmentAsync(
+      auth.officer,
+      caseObj.jurisdiction,
+      caseObj.departmentId,
+      { targetCaseId: caseObj.id },
+      prisma
+    );
+    if (!deptAllowed) {
+      return Response.json(
+        { error: "Access denied: Target evidence belongs to another jurisdiction without an active access grant." },
+        { status: 403 }
+      );
     }
 
     // Check downstream references: EntityLinks, TimelineEvents, DossierClaims
@@ -123,4 +157,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

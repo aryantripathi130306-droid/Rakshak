@@ -3,6 +3,7 @@
 // GET /api/reports/:id/download — Download generated report payload
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import { jsPDF } from "jspdf";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission, canAccessDepartmentAsync, logAuditEvent } from "@/services/authService";
@@ -13,6 +14,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const auth = await authenticateOfficer(request);
@@ -160,4 +162,6 @@ ${JSON.stringify(parsedMetadata, null, 2)}
     console.error("[GET /api/reports/[id]/download] Error:", err);
     return Response.json({ error: "Download failed" }, { status: 500 });
   }
+
+  });
 }

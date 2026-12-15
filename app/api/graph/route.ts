@@ -11,6 +11,7 @@
 // 5. Attributable audit event recording.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer } from "@/services/authService";
 import { hasPermission } from "@/lib/accessControl";
@@ -19,6 +20,7 @@ import { resolveAuthorizedGraph, resolveGlobalCrossCaseGraph } from "@/lib/graph
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const authResult = await authenticateOfficer(request);
     if (!authResult) {
@@ -129,4 +131,6 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

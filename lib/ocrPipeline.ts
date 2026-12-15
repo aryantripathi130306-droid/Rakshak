@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import Tesseract from "tesseract.js";
 import prisma from "./prisma.ts";
 import { canAccessDepartmentAsync } from "./accessControl.ts";
+import { appendCustodyEventAsync } from "./custodyChain.ts";
 
 export const MAX_OCR_FILE_SIZE = 25 * 1024 * 1024; // 25 MB max
 export const OCR_TIMEOUT_MS = 45_000; // 45 seconds
@@ -709,38 +710,28 @@ export async function executeSecureOcrJob(
     },
   });
 
-  // 12. Record Custody Event
-  const eventDigest = crypto
-    .createHash("sha256")
-    .update(`OCR:${evidence.id}:${artifact.id}:${durationMs}`)
-    .digest("hex");
-  const genesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
-
-  await p.custodyEvent
-    .create({
-      data: {
-        evidenceId: evidence.id,
-        sequenceNumber: 1,
-        eventType: "OCR_EXTRACTION",
-        actor: `${ocrResult.engine} (${options.callerBadge || options.callerRole})`,
-        action: isFailed
-          ? `Forensic OCR extraction failed: ${ocrResult.error || "Unknown error"}`
-          : `Forensic OCR extraction completed (${ocrResult.charCount} chars, ${ocrResult.confidence}% confidence)`,
-        result: isFailed ? "FAILED" : "SUCCESS",
-        prevEventHash: genesisHash,
-        eventHash: eventDigest,
-        details: JSON.stringify({
-          artifactId: artifact.id,
-          engine: ocrResult.engine,
-          engineVersion: ocrResult.engineVersion,
-          durationMs,
-          charCount: ocrResult.charCount,
-          confidence: ocrResult.confidence,
-          pageCount: ocrResult.pageCount,
-        }),
+  // 12. Record Custody Event via canonical V2 chain (safe under concurrency & active tx)
+  await appendCustodyEventAsync(
+    {
+      evidenceId: evidence.id,
+      eventType: "OCR_EXTRACTION",
+      actor: `${ocrResult.engine} (${options.callerBadge || options.callerRole})`,
+      action: isFailed
+        ? `Forensic OCR extraction failed: ${ocrResult.error || "Unknown error"}`
+        : `Forensic OCR extraction completed (${ocrResult.charCount} chars, ${ocrResult.confidence}% confidence)`,
+      result: isFailed ? "FAILED" : "SUCCESS",
+      details: {
+        artifactId: artifact.id,
+        engine: ocrResult.engine,
+        engineVersion: ocrResult.engineVersion,
+        durationMs,
+        charCount: ocrResult.charCount,
+        confidence: ocrResult.confidence,
+        pageCount: ocrResult.pageCount,
       },
-    })
-    .catch(() => {});
+    },
+    p
+  ).catch(() => {});
 
   if (isFailed) {
     throw new Error(`OCR processing failed: ${ocrResult.error || "Unknown extraction error"}`);

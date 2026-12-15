@@ -6,12 +6,15 @@
 // category filtering, integrity status filtering, sorting, and pagination.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission } from "@/services/authService";
+import { getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -39,58 +42,62 @@ export async function GET(request: NextRequest) {
     const skip = (page - 1) * limit;
 
     // Build Prisma filter conditions
-    const whereConditions: any = {};
-
-    // Department isolation: Non-admin officers are scoped to their department's cases
-    if (auth.officer.role !== "ADMIN" && auth.officer.jurisdiction) {
-      whereConditions.case = {
-        jurisdiction: { contains: auth.officer.jurisdiction },
-      };
+    const andClauses: any[] = [];
+    const deptFilter = getDepartmentScopeFilter(auth.officer);
+    if (Object.keys(deptFilter).length > 0) {
+      andClauses.push({ case: deptFilter });
     }
 
-    // 1. Case filter (supports case UUID or caseNumber)
+    // 1. Case filter (supports case UUID or caseNumber) — composed via AND so dept scope is never overwritten
     if (caseIdParam && caseIdParam !== "ALL") {
-      whereConditions.case = {
-        OR: [
-          { id: caseIdParam },
-          { caseNumber: caseIdParam },
-        ],
-      };
+      andClauses.push({
+        case: {
+          OR: [
+            { id: caseIdParam },
+            { caseNumber: caseIdParam },
+          ],
+        },
+      });
     }
 
     // 2. Category filter
     if (category && category !== "ALL") {
-      whereConditions.evidenceCategory = category;
+      andClauses.push({ evidenceCategory: category });
     }
 
     // 3. Search query across fileName, id, sha256Hash, and extracted entities
     if (q) {
-      whereConditions.OR = [
-        { fileName: { contains: q } },
-        { id: { contains: q } },
-        { sha256Hash: { contains: q.toLowerCase() } },
-        { clientHash: { contains: q.toLowerCase() } },
-        {
-          facts: {
-            some: {
+      andClauses.push({
+        OR: [
+          { fileName: { contains: q } },
+          { id: { contains: q } },
+          { sha256Hash: { contains: q.toLowerCase() } },
+          { clientHash: { contains: q.toLowerCase() } },
+          {
+            facts: {
+              some: {
+                OR: [
+                  { normalizedValue: { contains: q } },
+                  { rawValue: { contains: q } },
+                  { factAssertion: { contains: q } },
+                ],
+              },
+            },
+          },
+          {
+            case: {
               OR: [
-                { normalizedValue: { contains: q } },
-                { rawValue: { contains: q } },
-                { factAssertion: { contains: q } },
+                { caseNumber: { contains: q } },
+                { complainantName: { contains: q } },
               ],
             },
           },
-        },
-        {
-          case: {
-            OR: [
-              { caseNumber: { contains: q } },
-              { complainantName: { contains: q } },
-            ],
-          },
-        },
-      ];
+        ],
+      });
     }
+
+    const whereConditions: any = andClauses.length > 0 ? { AND: andClauses } : {};
+    const deptOnlyWhere: any = Object.keys(deptFilter).length > 0 ? { case: deptFilter } : {};
 
     // Allowed sort fields
     const validSortFields = ["uploadedAt", "fileName", "fileSize"];
@@ -134,6 +141,7 @@ export async function GET(request: NextRequest) {
       }),
       prisma.evidence.groupBy({
         by: ["evidenceCategory"],
+        where: deptOnlyWhere,
         _count: { _all: true },
       }),
     ]);
@@ -215,6 +223,8 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 function formatBytes(bytes: number): string {

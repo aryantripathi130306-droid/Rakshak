@@ -8,12 +8,13 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { normalizeTimeline, classifyPhase, formatIST, parseTimestamp } from "@/services/timelineService";
 import { RawEventInputSchema } from "@/lib/validators";
-import { requireAuth } from "@/lib/apiAuth";
+import { requireAuth, withRlsSession } from "@/lib/apiAuth";
 import { canAccessCaseAsync, getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const authCheck = await requireAuth(request, ["timeline:view", "timeline:read"]);
     if (authCheck.error) return authCheck.error;
@@ -292,6 +293,8 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 const IngestTimelineSchema = z.object({
@@ -317,6 +320,7 @@ const IngestTimelineSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const authCheck = await requireAuth(request, ["case:edit", "case:write"]);
     if (authCheck.error) return authCheck.error;
@@ -400,4 +404,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

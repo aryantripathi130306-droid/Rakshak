@@ -3,6 +3,7 @@
 // POST /api/dossiers/:id/review — Submit review transition or supervisor approval
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
 import { submitDossierReview, type DossierStatus } from "@/lib/dossierReview";
 
@@ -12,6 +13,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -55,4 +57,6 @@ export async function POST(
     console.error("[POST /api/dossiers/[id]/review] Error:", err);
     return Response.json({ error: "Failed to submit dossier review" }, { status: 500 });
   }
+
+  });
 }

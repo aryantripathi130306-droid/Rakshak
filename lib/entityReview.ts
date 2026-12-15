@@ -11,7 +11,7 @@
 // 6. Source-record dispute & evidence-incident invalidation hooks.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { PrismaClient } from "@prisma/client";
-import type { OfficerProfile } from "./accessControl.ts";
+import { canAccessCaseAsync, type OfficerProfile } from "./accessControl.ts";
 import { type ReviewStatus } from "./entityResolution.ts";
 
 export const PERMITTED_REVIEW_ROLES = new Set([
@@ -132,13 +132,32 @@ export async function submitEntityLinkReview(
 
   const cleanRationale = rationale.trim();
 
-  // 3. Load target link
+  // 3. Load target link with source/target cases for authorization
   const link = await prisma.entityLink.findUnique({
     where: { id: linkId },
+    include: {
+      sourceCase: true,
+      targetCase: true,
+    },
   });
 
   if (!link) {
     return { success: false, error: `Entity link '${linkId}' not found.`, statusCode: 404 };
+  }
+
+  // 3b. Enforce case/department access on linked cases
+  const srcCheck = link.sourceCase
+    ? await canAccessCaseAsync(officer, link.sourceCase, "write")
+    : { allowed: false };
+  const tgtCheck = link.targetCase
+    ? await canAccessCaseAsync(officer, link.targetCase, "write")
+    : { allowed: false };
+  if (!srcCheck.allowed && !tgtCheck.allowed) {
+    return {
+      success: false,
+      error: "Access denied: Officer lacks authorized write access to the linked cases.",
+      statusCode: 403,
+    };
   }
 
   // 4. Concurrency check

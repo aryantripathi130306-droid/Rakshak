@@ -4,12 +4,14 @@
 // Prohibits POST, PUT, DELETE to guarantee append-only audit trail immutability
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission } from "@/services/authService";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -143,6 +145,8 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 // ─── Immutability Enforcements ───────────────────────────────────────────────

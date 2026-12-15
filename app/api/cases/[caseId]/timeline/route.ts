@@ -8,7 +8,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { normalizeTimeline, classifyPhase } from "@/services/timelineService";
 import { RawEventInputSchema } from "@/lib/validators";
-import { requireCaseAccess } from "@/lib/apiAuth";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -16,6 +16,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
 
@@ -39,6 +40,8 @@ export async function GET(
     console.error("[GET /api/cases/[caseId]/timeline] Error:", err);
     return Response.json({ error: "Failed to fetch timeline." }, { status: 500 });
   }
+
+  });
 }
 
 const IngestEventsSchema = z.object({
@@ -58,6 +61,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
 
@@ -131,4 +135,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

@@ -4,8 +4,9 @@
 // for Next.js App Router API handlers.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { basePrisma } from "@/lib/prisma";
 import { authenticateOfficer } from "@/services/authService";
+import { withTenantContext } from "@/lib/tenantContext";
 import {
   hasPermission,
   canAccessCaseAsync,
@@ -56,6 +57,43 @@ export async function requireAuth(
   }
 
   return { officer: auth.officer, token: auth.token };
+}
+
+/**
+ * Authenticates the request, establishes a transaction-bound PostgreSQL RLS tenant
+ * context (for the verified officer, department, and session token), and executes
+ * the route handler within that single-connection transaction.
+ */
+export async function withRlsSession(
+  request: NextRequest,
+  handler: (auth: AuthSuccess) => Promise<Response>
+): Promise<Response> {
+  const auth = await authenticateOfficer(request);
+  if (!auth) {
+    return Response.json(
+      { error: "Authentication required. Active session missing or expired." },
+      { status: 401 }
+    );
+  }
+
+  const isGlobalAdmin = auth.officer.role === "SYS_ADMIN" || auth.officer.role === "ADMIN";
+  const departmentId = auth.officer.departmentId || (isGlobalAdmin ? "*" : "");
+  if (!departmentId) {
+    return Response.json(
+      { error: "Access denied: Officer has no assigned department for tenant isolation." },
+      { status: 403 }
+    );
+  }
+
+  return await withTenantContext(
+    basePrisma,
+    {
+      officerId: auth.officer.id,
+      departmentId,
+      sessionToken: auth.token,
+    },
+    async () => await handler({ officer: auth.officer, token: auth.token })
+  );
 }
 
 /**

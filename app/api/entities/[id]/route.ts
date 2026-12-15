@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAuth } from "@/lib/apiAuth";
+import { requireAuth, withRlsSession } from "@/lib/apiAuth";
 import { canAccessCaseAsync, getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
@@ -17,6 +17,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const authCheck = await requireAuth(request, ["entities:view", "entity:read"]);
     if (authCheck.error) return authCheck.error;
@@ -200,4 +201,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

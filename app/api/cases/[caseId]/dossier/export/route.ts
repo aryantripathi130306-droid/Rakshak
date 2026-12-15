@@ -8,7 +8,7 @@ import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import JSZip from "jszip";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
-import { requireCaseAccess } from "@/lib/apiAuth";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 import { canAccessEvidenceAsync } from "@/lib/accessControl";
 import { getEvidenceStorageAdapter } from "@/services/storageAdapter";
 
@@ -18,6 +18,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
     const authCheck = await requireCaseAccess(request, caseId, "read:content", [
@@ -274,4 +275,6 @@ Requires signature of competent authority before court submission.
       { status: 500 }
     );
   }
+
+  });
 }

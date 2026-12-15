@@ -135,6 +135,7 @@ export async function getClusterTimeline(clusterId: string, prisma: PrismaClient
       m.case.timeline.forEach((evt: typeof m.case.timeline[number]) => {
         allEvents.push({
           id: evt.id,
+          caseId: m.case.id,
           caseNumber: `${m.case.caseNumber} (${m.case.jurisdiction?.split("—")[0].trim() || "Unit"})`,
           caseColor: color,
           timestamp: evt.timestamp.toISOString(),

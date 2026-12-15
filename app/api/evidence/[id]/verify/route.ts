@@ -14,7 +14,7 @@ import path from "path";
 import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import { sha256OfBuffer, isValidSha256 } from "@/lib/crypto";
-import { requireEvidenceAccess } from "@/lib/apiAuth";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -22,6 +22,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
 
@@ -74,4 +75,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

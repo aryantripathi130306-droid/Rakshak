@@ -3,6 +3,7 @@
 // GET /api/audit/export — Secure audit log export (CSV or JSON) with CSV formula-injection defense
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission, logAuditEvent } from "@/services/authService";
 
@@ -20,10 +21,57 @@ function sanitizeCsvCell(value: any): string {
   return `"${str}"`;
 }
 
+function buildScopedAuditWhere(
+  officer: any,
+  moduleFilter: unknown,
+  actionFilter: unknown,
+  userFilter: unknown
+) {
+  const andClauses: any[] = [];
+  if (typeof moduleFilter === "string" && moduleFilter && moduleFilter !== "All Modules") {
+    andClauses.push({ module: moduleFilter });
+  }
+  if (typeof actionFilter === "string" && actionFilter && actionFilter !== "All Actions") {
+    andClauses.push({ action: actionFilter });
+  }
+  if (!["SYS_ADMIN", "AUDITOR", "ADMIN"].includes(officer.role)) {
+    if (officer.departmentId) {
+      andClauses.push({
+        OR: [
+          { officer: { departmentId: officer.departmentId } },
+          { officerId: officer.id },
+        ],
+      });
+    } else if (officer.jurisdiction) {
+      andClauses.push({
+        OR: [
+          { officer: { jurisdiction: { contains: officer.jurisdiction } } },
+          { officerId: officer.id },
+        ],
+      });
+    } else {
+      andClauses.push({ officerId: officer.id });
+    }
+  }
+  if (typeof userFilter === "string" && userFilter && userFilter !== "All Users") {
+    andClauses.push({
+      OR: [
+        { officerName: { contains: userFilter } },
+        { officerBadge: { contains: userFilter } },
+      ],
+    });
+  }
+  return andClauses.length > 0 ? { AND: andClauses } : {};
+}
+
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
-    if (!auth || !hasPermission(auth.officer.role, "audit:export")) {
+    if (!auth) {
+      return Response.json({ error: "Authentication required to export audit logs." }, { status: 401 });
+    }
+    if (!hasPermission(auth.officer.role, "audit:export")) {
       return Response.json(
         { error: "Access denied: requires audit:export permission" },
         { status: 403 }
@@ -32,19 +80,15 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const format = (searchParams.get("format") || "CSV").toUpperCase();
-    const moduleFilter = searchParams.get("module");
-    const actionFilter = searchParams.get("action");
-    const userFilter = searchParams.get("user");
-
-    const where: any = {};
-    if (moduleFilter && moduleFilter !== "All Modules") where.module = moduleFilter;
-    if (actionFilter && actionFilter !== "All Actions") where.action = actionFilter;
-    if (userFilter && userFilter !== "All Users") {
-      where.OR = [
-        { officerName: { contains: userFilter } },
-        { officerBadge: { contains: userFilter } },
-      ];
+    if (!["CSV", "JSON"].includes(format)) {
+      return Response.json({ error: "Invalid format: must be CSV or JSON." }, { status: 400 });
     }
+    const where = buildScopedAuditWhere(
+      auth.officer,
+      searchParams.get("module"),
+      searchParams.get("action"),
+      searchParams.get("user")
+    );
 
     const p = prisma as any;
     const events = await p.auditLog.findMany({
@@ -53,7 +97,10 @@ export async function GET(request: NextRequest) {
       take: 1000,
     });
 
-    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "103.45.67.89";
+    const ipAddress =
+      request.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
+      request.headers.get("x-real-ip")?.trim() ||
+      null;
     await logAuditEvent({
       officerId: auth.officer.id,
       officerName: auth.officer.name,
@@ -122,12 +169,18 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
-    if (!auth || !hasPermission(auth.officer.role, "audit:export")) {
+    if (!auth) {
+      return Response.json({ error: "Authentication required to export audit logs." }, { status: 401 });
+    }
+    if (!hasPermission(auth.officer.role, "audit:export")) {
       return Response.json(
         { error: "Access denied: requires audit:export permission" },
         { status: 403 }
@@ -135,20 +188,11 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const format = (body.format || "CSV").toUpperCase();
-    const moduleFilter = body.module;
-    const actionFilter = body.action;
-    const userFilter = body.user;
-
-    const where: any = {};
-    if (moduleFilter && moduleFilter !== "All Modules") where.module = moduleFilter;
-    if (actionFilter && actionFilter !== "All Actions") where.action = actionFilter;
-    if (userFilter && userFilter !== "All Users") {
-      where.OR = [
-        { officerName: { contains: userFilter } },
-        { officerBadge: { contains: userFilter } },
-      ];
+    const format = (typeof body.format === "string" ? body.format : "CSV").toUpperCase();
+    if (!["CSV", "JSON"].includes(format)) {
+      return Response.json({ error: "Invalid format: must be CSV or JSON." }, { status: 400 });
     }
+    const where = buildScopedAuditWhere(auth.officer, body.module, body.action, body.user);
 
     const p = prisma as any;
     const events = await p.auditLog.findMany({
@@ -157,7 +201,10 @@ export async function POST(request: NextRequest) {
       take: 1000,
     });
 
-    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "103.45.67.89";
+    const ipAddress =
+      request.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
+      request.headers.get("x-real-ip")?.trim() ||
+      null;
     await logAuditEvent({
       officerId: auth.officer.id,
       officerName: auth.officer.name,
@@ -226,5 +273,7 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 

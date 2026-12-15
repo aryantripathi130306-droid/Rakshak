@@ -7,6 +7,7 @@
 // optimistic concurrency, and audit trail preservation.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer } from "@/services/authService";
 import { submitEntityLinkReview } from "@/lib/entityReview";
@@ -17,6 +18,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const authResult = await authenticateOfficer(request);
     if (!authResult) {
@@ -83,4 +85,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

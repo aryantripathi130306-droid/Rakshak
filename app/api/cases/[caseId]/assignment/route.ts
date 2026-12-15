@@ -3,6 +3,7 @@
 // Rakshak v3.0 — Dedicated Case Assignment & Reassignment Endpoint
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, canAccessCaseAsync, logAuditEvent } from "@/services/authService";
 import {
@@ -27,6 +28,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   const { caseId } = await params;
 
   try {
@@ -68,6 +70,8 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 // ─── POST /api/cases/:caseId/assignment ───────────────────────────────────────
@@ -75,6 +79,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   const { caseId } = await params;
 
   try {
@@ -171,4 +176,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

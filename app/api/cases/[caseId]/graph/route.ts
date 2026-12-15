@@ -7,7 +7,7 @@
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveGraphIntelligence } from "@/services/graphService";
-import { requireCaseAccess } from "@/lib/apiAuth";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -15,6 +15,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
 
@@ -44,4 +45,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

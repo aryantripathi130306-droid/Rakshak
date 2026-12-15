@@ -17,7 +17,7 @@ import path from "path";
 import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import { sha256OfBuffer } from "@/lib/crypto";
-import { requireEvidenceAccess } from "@/lib/apiAuth";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
 import { getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
@@ -26,6 +26,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
 
@@ -227,6 +228,8 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 function formatBytes(bytes: number): string {

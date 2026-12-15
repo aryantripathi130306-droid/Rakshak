@@ -6,7 +6,7 @@
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCaseLegalIntelligence } from "@/services/legalService";
-import { requireCaseAccess } from "@/lib/apiAuth";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -14,6 +14,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
     const authCheck = await requireCaseAccess(request, caseId, "read:content", [
@@ -41,12 +42,15 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
     const authCheck = await requireCaseAccess(request, caseId, "write", [
@@ -107,12 +111,15 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
     const { searchParams } = new URL(request.url);
@@ -147,4 +154,6 @@ export async function DELETE(
       { status: 500 }
     );
   }
+
+  });
 }

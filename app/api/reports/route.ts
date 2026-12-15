@@ -3,12 +3,14 @@
 // GET /api/reports — List recent generated reports with filtering, pagination & live summary metrics
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission, canAccessDepartment, canAccessDepartmentAsync } from "@/services/authService";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth || !hasPermission(auth.officer.role, "reports:view")) {
@@ -225,4 +227,6 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

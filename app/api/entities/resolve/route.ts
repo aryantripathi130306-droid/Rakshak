@@ -6,6 +6,7 @@
 // for a specified authorized case.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer } from "@/services/authService";
 import { canAccessCase, hasPermission } from "@/lib/accessControl";
@@ -14,6 +15,7 @@ import { evaluateCandidateLink } from "@/lib/entityResolution";
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const authResult = await authenticateOfficer(request);
     if (!authResult) {
@@ -153,4 +155,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

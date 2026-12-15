@@ -6,7 +6,7 @@
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { logAuditEvent } from "@/services/authService";
-import { requireEvidenceAccess } from "@/lib/apiAuth";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
 import { executeSecureOcrJob } from "@/lib/ocrPipeline";
 import { extractCandidateFactsFromText, persistCandidateFactsAsync } from "@/lib/factExtraction";
 
@@ -16,6 +16,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const authCheck = await requireEvidenceAccess(request, id, "read:metadata");
@@ -87,12 +88,15 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const authCheck = await requireEvidenceAccess(request, id, "verify");
@@ -188,4 +192,6 @@ export async function POST(
       { status }
     );
   }
+
+  });
 }

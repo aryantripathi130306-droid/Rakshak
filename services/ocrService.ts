@@ -41,21 +41,29 @@ if (typeof (globalThis as any).Path2D === "undefined") {
   (globalThis as any).Path2D = PolyfillPath2D;
 }
 
-import { createRequire } from "module";
-const nodeRequire = createRequire(process.cwd() + "/package.json");
+import { pathToFileURL } from "url";
 
 // Helper function to lazy-load pdf-parse v2 in Next.js runtime
-function getPdfParser(): any {
+async function getPdfParser(): Promise<any> {
   try {
     if (!(globalThis as any).pdfjsWorker) {
       try {
-        const worker = nodeRequire("./node_modules/pdf-parse/dist/pdf-parse/cjs/pdf.worker.mjs");
+        const workerPath = path.join(
+          process.cwd(),
+          "node_modules",
+          "pdf-parse",
+          "dist",
+          "pdf-parse",
+          "cjs",
+          "pdf.worker.mjs"
+        );
+        const worker = await import(/* webpackIgnore: true */ pathToFileURL(workerPath).href);
         (globalThis as any).pdfjsWorker = worker;
       } catch (e) {
-        console.warn("[OcrService] Could not preload pdf.worker.mjs via nodeRequire:", e);
+        console.warn("[OcrService] Could not preload pdf.worker.mjs:", e);
       }
     }
-    return nodeRequire("pdf-parse");
+    return await import("pdf-parse");
   } catch (err) {
     console.error("[OcrService] Error requiring pdf-parse:", err);
     return null;
@@ -245,7 +253,7 @@ async function processPdfExtraction(
 ): Promise<OcrResult> {
   const startTime = Date.now();
   try {
-    const pdfParse = getPdfParser();
+    const pdfParse = await getPdfParser();
     if (!pdfParse) {
       throw new Error("PDF parser engine failed to initialize");
     }

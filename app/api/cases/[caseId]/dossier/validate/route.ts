@@ -4,17 +4,26 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
+    const authCheck = await requireCaseAccess(request, caseId, "read:content", [
+      "reports:view",
+      "case:read:content",
+      "case:view",
+    ]);
+    if (authCheck.error) return authCheck.error;
+
     const caseRecord = await prisma.case.findFirst({
-      where: { OR: [{ id: caseId }, { caseNumber: caseId }] },
+      where: { id: authCheck.caseRecord.id },
       include: {
         evidence: true,
         legalMappings: true,
@@ -155,4 +164,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

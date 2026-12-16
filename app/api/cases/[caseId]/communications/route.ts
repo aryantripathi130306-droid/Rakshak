@@ -6,30 +6,21 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
 
-    if (!caseId || typeof caseId !== "string") {
-      return Response.json({ error: "Missing or invalid caseId" }, { status: 400 });
-    }
-
-    const caseRecord = await prisma.case.findFirst({
-      where: {
-        OR: [{ id: caseId }, { caseNumber: caseId }],
-      },
-      select: { id: true, caseNumber: true },
-    });
-
-    if (!caseRecord) {
-      return Response.json({ error: `Case not found: ${caseId}` }, { status: 404 });
-    }
+    const authCheck = await requireCaseAccess(request, caseId, "read:content");
+    if (authCheck.error) return authCheck.error;
+    const { caseRecord } = authCheck;
 
     // Query DB transcriptions and translations
     const evidenceWithComms = await prisma.evidence.findMany({
@@ -107,4 +98,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

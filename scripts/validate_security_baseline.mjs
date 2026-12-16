@@ -4,9 +4,7 @@
 // Inspects PostgreSQL catalogs for tables, RLS enablement, FORCE RLS,
 // exact policies, unprivileged application roles, immutability, and security functions.
 // ─────────────────────────────────────────────────────────────────────────────
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import { PrismaClient as PrismaClientPg } from "@prisma/client-pg";
 
 export const PSQL_PATH = "C:\\Program Files\\PostgreSQL\\16\\bin\\psql.exe";
 
@@ -100,15 +98,23 @@ export const EXPECTED_SECURITY_FUNCTIONS = Object.freeze([
   "get_verified_officer_id",
 ]);
 
-function runQuery(db, sql, options = {}) {
+async function runQuery(db, sql, options = {}) {
   const { host = "127.0.0.1", user = "postgres", password = "change_me_in_vault" } = options;
-  const env = { ...process.env, PGPASSWORD: password };
-  const raw = execFileSync(
-    PSQL_PATH,
-    ["-h", host, "-U", user, "-d", db, "-v", "ON_ERROR_STOP=1", "-t", "-A", "-c", sql],
-    { env, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
-  );
-  return raw.trim();
+  const url = `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:5432/${db}`;
+  const client = new PrismaClientPg({ datasources: { db: { url } } });
+  try {
+    const rows = await client.$queryRawUnsafe(sql);
+    if (!Array.isArray(rows) || rows.length === 0) return "";
+    return rows
+      .map((row) =>
+        Object.values(row)
+          .map((v) => (typeof v === "boolean" ? (v ? "t" : "f") : v == null ? "" : String(v)))
+          .join("|")
+      )
+      .join("\n");
+  } finally {
+    await client.$disconnect().catch(() => {});
+  }
 }
 
 /**
@@ -120,7 +126,7 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
 
   try {
     // 1. Validate Base Tables
-    const tablesRaw = runQuery(
+    const tablesRaw = await runQuery(
       targetDb,
       "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name;",
       options
@@ -140,7 +146,7 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
     }
 
     // 2. Validate Row-Level Security Enabled
-    const rlsRaw = runQuery(
+    const rlsRaw = await runQuery(
       targetDb,
       `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true ORDER BY c.relname;`,
@@ -156,7 +162,7 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
     }
 
     // 3. Validate FORCE ROW LEVEL SECURITY
-    const forceRlsRaw = runQuery(
+    const forceRlsRaw = await runQuery(
       targetDb,
       `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relforcerowsecurity = true ORDER BY c.relname;`,
@@ -172,9 +178,9 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
     }
 
     // 4. Validate Policies
-    const policiesRaw = runQuery(
+    const policiesRaw = await runQuery(
       targetDb,
-      "SELECT tablename || '|' || policyname FROM pg_policies WHERE schemaname='public' ORDER BY tablename, policyname;",
+      "SELECT tablename || '|' || policyname AS pair FROM pg_policies WHERE schemaname='public' ORDER BY tablename, policyname;",
       options
     );
     const actualPolicies = policiesRaw ? policiesRaw.split(/\r?\n/).filter(Boolean) : [];
@@ -193,7 +199,7 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
     }
 
     // 5. Validate Application Runtime Role Privileges
-    const roleCheck = runQuery(
+    const roleCheck = await runQuery(
       targetDb,
       "SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls FROM pg_roles WHERE rolname = 'rakshak_app_user';",
       options
@@ -208,7 +214,7 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
     }
 
     // 6. Validate Immutability Privileges on AuditLog
-    const auditPerms = runQuery(
+    const auditPerms = await runQuery(
       targetDb,
       `SELECT privilege_type FROM information_schema.table_privileges
        WHERE table_name = 'AuditLog' AND grantee = 'rakshak_app_user' AND privilege_type IN ('UPDATE', 'DELETE');`,
@@ -220,7 +226,7 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
     }
 
     // 7. Validate Security Functions
-    const functionsRaw = runQuery(
+    const functionsRaw = await runQuery(
       targetDb,
       "SELECT proname FROM pg_proc JOIN pg_namespace ON pg_proc.pronamespace = pg_namespace.oid WHERE pg_namespace.nspname = 'public' ORDER BY proname;",
       options
@@ -234,7 +240,7 @@ export async function validateSecurityBaseline(targetDb, options = {}) {
     }
 
     // 8. Validate private_auth schema and session_context
-    const privateAuthTable = runQuery(
+    const privateAuthTable = await runQuery(
       targetDb,
       "SELECT table_name FROM information_schema.tables WHERE table_schema='private_auth' AND table_name='session_context';",
       options

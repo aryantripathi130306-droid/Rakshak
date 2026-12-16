@@ -221,20 +221,9 @@ function runContextualPhase(text: string): RawHit[] {
   return hits;
 }
 
-// ─── Mock bounding box generator (real OCR would return these) ───────────────
-
-function mockBoundingBox(charOffset: number, textLength: number): BoundingBox {
-  const lineHeight = 22;
-  const charsPerLine = 80;
-  const lineIndex = Math.floor(charOffset / charsPerLine);
-  const colIndex = charOffset % charsPerLine;
-  return {
-    x: colIndex * 6,
-    y: lineIndex * lineHeight + 10,
-    width: Math.min(textLength * 6, 300),
-    height: lineHeight,
-  };
-}
+// ─── Bounding Box Note ────────────────────────────────────────────────────────
+// Heuristic text extraction does not fabricate pixel bounding boxes.
+// Pixel coordinates are only populated when Tesseract OCR word boxes exist.
 
 // ─── Deduplication ────────────────────────────────────────────────────────────
 
@@ -372,7 +361,7 @@ export async function extractEntities(
     confidence: hit.confidence,
     evidenceId,
     sourceHash,
-    boundingBox: mockBoundingBox(hit.charOffset, hit.rawValue.length),
+    boundingBox: null,
     verificationStatus: hit.verificationStatus ?? "UNVERIFIED",
     verifiedBy: hit.verificationStatus === "VERIFIED" ? "SYSTEM_RULE_ENGINE" : null,
   }));

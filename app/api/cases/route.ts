@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import {
   authenticateOfficer,
@@ -60,6 +61,7 @@ function normalizeType(t?: string): "Task_Scam" | "Digital_Arrest" | "Investment
 
 // ─── GET /api/cases ────────────────────────────────────────────────────────────
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -146,10 +148,13 @@ export async function GET(request: NextRequest) {
     console.error("[GET /api/cases] Error:", err);
     return Response.json({ error: "Failed to fetch cases." }, { status: 500 });
   }
+
+  });
 }
 
 // ─── POST /api/cases ──────────────────────────────────────────────────────────
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -284,4 +289,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

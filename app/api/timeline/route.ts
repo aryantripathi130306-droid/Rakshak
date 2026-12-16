@@ -8,11 +8,17 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { normalizeTimeline, classifyPhase, formatIST, parseTimestamp } from "@/services/timelineService";
 import { RawEventInputSchema } from "@/lib/validators";
+import { requireAuth, withRlsSession } from "@/lib/apiAuth";
+import { canAccessCaseAsync, getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
+    const authCheck = await requireAuth(request, ["timeline:view", "timeline:read"]);
+    if (authCheck.error) return authCheck.error;
+
     const { searchParams } = new URL(request.url);
     const caseId = searchParams.get("caseId");
     const phase = searchParams.get("phase");
@@ -22,8 +28,11 @@ export async function GET(request: NextRequest) {
     const endDate = searchParams.get("endDate");
     const q = searchParams.get("q");
 
-    // Build where clause
-    const where: Record<string, unknown> = {};
+    // Build where clause with department tenancy scoping
+    const deptFilter = getDepartmentScopeFilter(authCheck.officer);
+    const where: Record<string, unknown> = {
+      case: deptFilter,
+    };
 
     if (caseId && caseId !== "ALL") {
       const caseRec = await prisma.case.findFirst({
@@ -153,6 +162,7 @@ export async function GET(request: NextRequest) {
       const otherCaseEntities = await prisma.caseEntity.findMany({
         where: {
           normalizedValue: { in: Array.from(allNormalizedEntities) },
+          case: deptFilter,
         },
         include: {
           case: {
@@ -283,6 +293,8 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 const IngestTimelineSchema = z.object({
@@ -308,7 +320,11 @@ const IngestTimelineSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
+    const authCheck = await requireAuth(request, ["case:edit", "case:write"]);
+    if (authCheck.error) return authCheck.error;
+
     const body = await request.json();
     const parsed = IngestTimelineSchema.safeParse(body);
     if (!parsed.success) {
@@ -325,6 +341,26 @@ export async function POST(request: NextRequest) {
     });
     if (!caseRecord) {
       return Response.json({ error: `Case not found: ${caseId}` }, { status: 404 });
+    }
+
+    const accessCheck = await canAccessCaseAsync(authCheck.officer, caseRecord, "write");
+    if (!accessCheck.allowed) {
+      return Response.json(
+        { error: accessCheck.reason || "Access denied: unauthorized timeline ingestion." },
+        { status: 403 }
+      );
+    }
+
+    const evIds = Array.from(new Set(events.map((e) => e.evidenceId)));
+    const ownedEvidence = await prisma.evidence.findMany({
+      where: { id: { in: evIds }, caseId: caseRecord.id },
+      select: { id: true },
+    });
+    if (ownedEvidence.length !== evIds.length) {
+      return Response.json(
+        { error: "Access denied or invalid evidenceId: all evidence items must belong to this case." },
+        { status: 403 }
+      );
     }
 
     const rawInputs = events.map((ev) =>
@@ -368,4 +404,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

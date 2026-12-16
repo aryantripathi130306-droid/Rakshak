@@ -1,199 +1,144 @@
 # Rakshak (रक्षक) v3.0
 
 > **Forensic Digital Evidence Intake & Cross-Case Syndicate Intelligence Platform**  
-> Built for cybercrime cells, state forensic laboratories, and law enforcement agencies to eliminate AI hallucinations, automate cross-jurisdiction fraud syndicate discovery, establish statutory cryptographic chain of custody, and generate Section 63 BSA compliance certificates.
+> **Status:** Controlled Staging / Verification Build (not yet cleared for public production deployment; see [Known Limitations](docs/security/RAKSHAK_KNOWN_LIMITATIONS.md) and [Phase 7 Remaining Issues](docs/reports/phase-07/PHASE7_REMAINING_ISSUES.md)).
+
+Rakshak v3.0 is a cybercrime investigation, digital evidence custody, and cross-case intelligence platform built for cybercrime cells and forensic units. It provides dual SHA-256 evidence intake, offline OCR and deterministic entity extraction, canonical V2 chain-of-custody verification, cross-case graph analysis, and BSA 2023 §63 dossier generation.
 
 ---
 
-## 📑 Table of Contents
-- [🌟 Key Innovations & Forensic Capabilities](#-key-innovations--forensic-capabilities)
-- [🏛️ System Architecture](#️-system-architecture)
-- [💻 Unified Neumorphic Interface (11 Core Modules)](#-unified-neumorphic-interface-11-core-modules)
-- [🗄️ Entity-Relationship (ER) Diagram & Data Dictionary](#️-entity-relationship-er-diagram--data-dictionary)
-- [⚖️ Statutory Admissibility (BSA 2023 §63) & System Rules](#️-statutory-admissibility-bsa-2023-63--system-rules)
-- [🛡️ Security Invariants & Storage Immutability](#️-security-invariants--storage-immutability)
-- [🚀 Quick Start & Installation](#-quick-start--installation)
-- [🧪 Automated Verification & Testing](#-automated-verification--testing)
-- [📚 Core Documentation References](#-core-documentation-references)
+## Core Modules
 
----
+The active canonical frontend resides in `public/frontend/pages/` and `public/frontend/js/`, backed by Next.js App Router API routes under `app/api/`:
 
-## 🌟 Key Innovations & Forensic Capabilities
-
-1. **Dual SHA-256 Web Crypto Intake & WORM Immutability:**  
-   Calculates file hashes client-side via the Web Crypto API before upload, verifies identically server-side with Node.js `crypto`, and persists exhibits to Write-Once-Read-Many (WORM) content-addressed cold storage (`/uploads/raw/<sha256>.bin`). Any byte alteration triggers instant rejection.
-2. **Deterministic-First Extraction (Zero AI Hallucinations):**  
-   Strict deterministic regex filters for Indian financial and telecom identifiers (UPI VPAs, Indian Mobile numbers, IFSC codes, UTR transaction references) paired with offline dual-OCR (`pdf-parse` + `Tesseract.js` v5 with offline `eng.traineddata`). Every fact is bidirectionally grounded to an exhibit offset.
-3. **Cross-Case Syndicate Graph Resolver:**  
-   Bipartite graph engine (`services/graphService.ts`) detects multi-jurisdiction cybercrime rings in real time. Shared identifiers (mule accounts, phone numbers) trigger instant crimson/amber syndicate alerts on an interactive D3 force-directed canvas.
-4. **Timeline Normalization & Modus Operandi (MO) Mapping:**  
-   Normalizes multi-source timestamp formats (WhatsApp exports, bank SMS, gateway logs) into ISO-8601 UTC chronological sequences and automatically classifies events into the 4 cybercrime operational phases: *Reconnaissance*, *Bait & Impersonation*, *Transaction & Extraction*, and *Laundering & Cashout*.
-5. **Bharatiya Sakshya Adhiniyam (BSA) 2023 §63 Compliance:**  
-   Automated generation of court-admissible Section 63 electronic record certificates and forensic dossiers, capturing hash signatures, officer credentials, device hashes, and an immutable chain of custody.
-6. **Dual-Engine Persistence with PostgreSQL Row-Level Security (RLS):**  
-   Zero-dependency offline SQLite database for air-gapped field deployments, with seamless enterprise cutover to PostgreSQL 16 enforcing cryptographically bounded department isolation via `app.current_department_id`.
-7. **Unified 10-Item Neumorphic Navigation:**  
-   Synchronized canonical navigation bar across all 11 modules with zero layout shift, smooth active states, and instant client-side forwarders for legacy URLs.
-
----
-
-## 🏛️ System Architecture
-
-```
-[ BROWSER / CLIENT ]
- │
- ├── 1. Compute Client SHA-256 Digest (Web Crypto API)
- ├── 2. Client-side Metadata Extraction & Zero-Trust Check
- ▼
-[ NEXT.JS API GATEWAY / BACKEND ]
- │
- ├── Ingestion & Verification Worker
- │     ├── Dual Hash Validation (Client vs Server Digest)
- │     └── Buffer Duplication (Original Immutable .bin vs Working Copy)
- │
- ├── Extraction Engine (Hybrid Pipeline)
- │     ├── Dual OCR Engine (pdf-parse + Tesseract.js offline)
- │     ├── Deterministic Regex Filtering (UPI, Mobile, Bank Accounts, IFSC, UTR)
- │     └── Named Entity Structuring (Strict Zod Schema Validation)
- │
- ├── Timeline Normalizer Engine
- │     ├── Multi-format timestamp parser to ISO-8601 UTC series (+05:30 IST offset)
- │     └── Modus Operandi (MO) 4-phase tagger
- │
- ├── Cross-Case Graph Resolver
- │     ├── Query: MATCH (c:Case)-[:HAS]->(e:Entity {value: $val})
- │     └── Degree Trigger (>1) ➔ Generate Syndicate Alert Node & Clusters
- │
- ▼
-[ DATA PERSISTENCE LAYER ]
- ├── Development / Air-gapped: Local SQLite (prisma/dev.db)
- └── Enterprise Multi-Agency: PostgreSQL 16 with native Row-Level Security (RLS)
-```
-
----
-
-## 💻 Unified Neumorphic Interface (11 Core Modules)
-
-Rakshak v3.0 features an ultra-clean, modern Neumorphic design system (`#E9EEF5` surface, `#F5F8FC` cards, `#172B4D` typography, soft dual-drop shadows) with a consistent 10-item left navigation bar across all pages:
-
-| Module | File | Core Functionality |
+| Module | Page | Capabilities |
 | :--- | :--- | :--- |
-| **01. Dashboard** | [`dashboard.html`](file:///e:/Rakshak/public/frontend/pages/dashboard.html) | Real-time command center, case statistics, recent evidence ingestions, live syndicate alert notifications, rapid triage buttons. |
-| **02. Cases** | [`cases.html`](file:///e:/Rakshak/public/frontend/pages/cases.html) | Master case directory, search and filtering by severity, status, and jurisdiction, case creation modal, deep-linked case dossiers. |
-| **03. Evidence Vault** | [`evidence.html`](file:///e:/Rakshak/public/frontend/pages/evidence.html) | Dual-hash evidence repository, drag-and-drop ingest dropzone, WORM integrity verification, OCR text inspection, chain of custody logs. |
-| **04. Reports & Legal** | [`reports.html`](file:///e:/Rakshak/public/frontend/pages/reports.html) | Automated BSA § 63 digital compliance certificates, comprehensive forensic dossiers, PDF downloads, and annexure management. |
-| **05. Intelligence Graph** | [`graph.html`](file:///e:/Rakshak/public/frontend/pages/graph.html) | Interactive D3/SVG network graph, real-time node resolution, crimson syndicate cross-case badges, and shared mule account clusters. |
-| **06. Entities** | [`entities.html`](file:///e:/Rakshak/public/frontend/pages/entities.html) | Global intelligence repository for extracted identifiers (Mule accounts, UPI VPAs, Phone numbers, IFSC, Devices, Wallets). |
-| **07. Timeline** | [`timeline.html`](file:///e:/Rakshak/public/frontend/pages/timeline.html) | Unified chronological event sequence, Modus Operandi (MO) stage progression mapping, and source document traceability. |
-| **08. Cross-Department** | [`cross-dept.html`](file:///e:/Rakshak/public/frontend/pages/cross-dept.html) | Inter-agency intelligence exchange, multi-jurisdiction case-sharing requests, and native Institutional Department Onboarding modal. |
-| **09. Administration** | [`admin.html`](file:///e:/Rakshak/public/frontend/pages/admin.html) | Officer management, Role-Based Access Control (RBAC), department tenancy configuration, security toggles, and system telemetry. |
-| **10. Audit Logs** | [`audit.html`](file:///e:/Rakshak/public/frontend/pages/audit.html) | Append-only tamper-evident security activity monitor, filter by actor, action, and severity, CSV/JSON compliance exports. |
-| **11. Authentication** | [`index.html`](file:///e:/Rakshak/public/frontend/pages/index.html) | High-security officer login portal with strict credential validation and HttpOnly session cookie governance. |
+| **Dashboard** | [dashboard.html](public/frontend/pages/dashboard.html) | Officer session summary, scoped case/evidence/entity counters, activity trends, and recent records. |
+| **Cases** | [cases.html](public/frontend/pages/cases.html) | Case registration, lifecycle state transitions, officer assignments, and supervisor approvals. |
+| **Evidence Vault** | [evidence.html](public/frontend/pages/evidence.html) | Dual SHA-256 intake, integrity verification, OCR text extraction, fact review, and V2 custody logs. |
+| **Intelligence Graph** | [graph.html](public/frontend/pages/graph.html) | Case-to-case cross-cluster intelligence graph (`lib/graphIntelligence.ts`) with masked identifiers and explainable links. |
+| **Entities** | [entities.html](public/frontend/pages/entities.html) | Extracted identifiers (phone, UPI, bank/IFSC, domain/IP), candidate links, and analyst review history. |
+| **Timeline** | [timeline.html](public/frontend/pages/timeline.html) | UTC-normalized chronological event reconstruction and Modus Operandi phase tagging. |
+| **Reports & Legal** | [reports.html](public/frontend/pages/reports.html) | BSA §63 certificates, investigative dossiers, legal provision mapping, and JSON/ZIP/PDF exports. |
+| **Cross-Department** | [cross-dept.html](public/frontend/pages/cross-dept.html) | Inter-department access grant workflow and department onboarding requests. |
+| **Administration** | [admin.html](public/frontend/pages/admin.html) | Officer account management, RBAC role governance, pilot readiness, and feedback tracking. |
+| **Audit Logs** | [audit.html](public/frontend/pages/audit.html) | Append-only audit log inspection and CSV/JSON exports with formula-injection sanitization. |
+| **Authentication** | [login.html](public/frontend/pages/login.html) | Officer sign-in issuing `HttpOnly` `rakshak_session` cookies. |
 
 ---
 
-## 🗄️ Entity-Relationship (ER) Diagram & Data Dictionary
+## Technology Stack
 
-<div align="center">
-
-![Rakshak ER Diagram](./Rakshak.drawio.svg)
-
-</div>
-
-### Key Data Models & Relations
-
-| Entity | Description | Primary Key | Key Relations |
-| :--- | :--- | :--- | :--- |
-| **`User`** | Investigating officers, cyber analysts, and platform administrators. | `id` (PK) | `1:N` Cases, `1:N` AuditLogs |
-| **`Case`** | Core cybercrime incident registered in the system. | `id` (PK) | `1:N` Evidence, `1:N` TimelineEvents, `1:N` CaseEntities |
-| **`Evidence`** | Binary exhibits stored in cold storage with dual SHA-256 verification. | `id` (PK) | `1:N` ExtractedFacts, `1:N` TimelineEvents |
-| **`ExtractedFact`** | Discrete forensic extractions with provenance offsets and bounding boxes. | `id` (PK) | Belongs to `Evidence`, identifies `CaseEntity` |
-| **`TimelineEvent`** | Reconstructed chronological event milestone across communications and transactions. | `id` (PK) | Sourced from `Evidence`, attached to `Case` |
-| **`Entity`** | Global canonical repository of unique extracted identifiers across all cases. | `id` (PK) | `1:N` CaseEntities |
-| **`CaseEntity`** | Junction connecting an individual Case to global Entities. | `id` (PK) | `1:N` SyndicateEntities |
-| **`SyndicateCluster`**| Aggregated fraud rings sharing common infrastructure or mule accounts. | `id` (PK) | `1:N` SyndicateEntities |
-| **`AuditLog`** | Immutable append-only forensic audit trail. | `id` (PK) | Performed by `User` |
+- **Framework & Runtime:** Next.js `16.5.1`, React `19.2.8`, TypeScript, Node.js 20+
+- **Database & ORM:** PostgreSQL 16 (primary multi-tenant runtime via `@prisma/client-pg`) and SQLite (`prisma/dev.db` via `@prisma/client` for local/unit-test fallback), Prisma `^5.22.0`
+- **Forensic & Document Processing:** Node `crypto` (SHA-256), `pdf-parse` (`^2.4.5`), `tesseract.js` (`^7.0.0`), `jspdf` (`^4.2.1` + `dompurify@3.5.1`), `jszip`
+- **Validation:** `zod` (`4.6.7`)
 
 ---
 
-## ⚖️ Statutory Admissibility (BSA 2023 §63) & System Rules
+## Architecture Overview
 
-### 1. Forensic Integrity Rules
-* **Immutable Storage:** Original files are written once to `/uploads/raw/<sha256>.bin` and never modified. All OCR and processing occurs on in-memory working buffers.
-* **Zero Unanchored Assertions:** AI and extraction engines are strictly prohibited from generating entities or conclusions without a bidirectional anchor to an uploaded `evidence_id` and byte/bounding box offset.
-
-### 2. Legal Boundaries & Guardrails
-* **Investigative Intelligence Tool:** The platform generates intelligence to assist law enforcement; it does not claim to automate judicial verdicts.
-* **Qualified Evidentiary Language:** Outputs use calibrated forensic terminology such as *"Potential Syndicate Match Detected"* rather than unverified definitive assertions.
-* **Section 63 Certificate:** Produces automated, cryptographically validated electronic record certificates complying with Section 63 of Bharatiya Sakshya Adhiniyam (BSA) 2023.
+- **API Gateway (`app/api/**`):** 71 route handler files (97 exported HTTP methods). Sensitive tenant-scoped handlers (72 handlers across 58 files) execute inside `withRlsSession()` (`lib/apiAuth.ts`).
+- **PostgreSQL RLS Runtime (`lib/tenantContext.ts`, `lib/prisma.ts`):** `withTenantContext()` opens a dedicated Prisma interactive transaction, invokes PostgreSQL's 3-argument `set_authenticated_tenant_context(officerId, departmentId, sessionToken)`, binds the `TransactionClient` into `AsyncLocalStorage`, and routes all singleton `prisma` queries (with nested `SAVEPOINT` support) onto that exact connection.
+- **Forensic Custody (`lib/custodyChain.ts`, `services/storageAdapter.ts`):** Content-addressed local storage (`<sha256>.bin`) and canonical V2 custody event hashing serialized with `pg_advisory_xact_lock`.
+- **Cross-Case Intelligence (`lib/graphIntelligence.ts`, `lib/entityResolution.ts`, `lib/entityReview.ts`):** Scoped BFS and global case-to-case graph resolution with masked sensitive values and human-reviewed `EntityLink` provenance.
 
 ---
 
-## 🛡️ Security Invariants & Storage Immutability
+## Prerequisites & Local Installation
 
-* **INV-01 (WORM Storage):** Evidence exhibits are identified and persisted strictly by their SHA-256 digest (`/uploads/raw/<sha256>.bin`).
-* **INV-02 (Dual-Hash Check):** Client-side Web Crypto digest must match server-side Node.js crypto digest or upload is aborted.
-* **INV-03 (Tenant Isolation):** PostgreSQL Row-Level Security restricts queries strictly to the officer's authorized department via `app.current_department_id`.
-* **INV-04 (Append-Only Auditing):** Audit logs cannot be modified or deleted (`UPDATE` and `DELETE` blocked at database layer).
-* **INV-05 (Directory Traversal Defense):** All file retrieval operations sanitize hashes against strict `^[a-fA-F0-9]{64}$` regex.
+- **Prerequisites:** Node.js 20+ LTS, `npm`, PostgreSQL 16 (for RLS-enforced multi-tenant runtime).
+- **Install dependencies:**
 
----
-
-## 🚀 Quick Start & Installation
-
-### 1. Prerequisites
-* Node.js 18+ LTS
-* npm or pnpm
-
-### 2. Install Dependencies
 ```bash
-npm install
+npm ci
 ```
 
-### 3. Initialize Database & Seed
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env.local` (gitignored) and configure environment-specific values. Never commit real credentials or `.env.local`.
+
+| Variable | Purpose |
+| :--- | :--- |
+| `DATABASE_URL` | Runtime database connection. In PostgreSQL mode, use least-privilege `rakshak_app_user` (`rolsuper=false`, `rolbypassrls=false`). |
+| `MIGRATION_DATABASE_URL` | Privileged migration connection (`rakshak_migrator` / admin), used only by `scripts/authoritative_migration_runner.mjs` (never by the Next.js runtime). |
+| `STRICT_AUTH` | Set `true` to enforce cryptographic session authentication on all protected routes. |
+| `SESSION_TTL_HOURS` | Server-side `OfficerSession` lifetime in hours (default `24`). |
+| `EVIDENCE_STORAGE_PATH` | Directory for content-addressed `.bin` evidence exhibits (defaults to `uploads/raw` or isolated synthetic directory). |
+| `RAKSHAK_ENTITY_DIGEST_SECRET` | Mandatory in `production` for keyed entity digests (`lib/entityResolution.ts`). |
+
+---
+
+## Database Setup & Authoritative Migrations
+
+1. **Generate both Prisma clients (SQLite + PostgreSQL):**
+
 ```bash
-npx prisma generate
-npx prisma migrate dev --name init
-npm run db:seed
+npm run prisma:generate
 ```
 
-### 4. Start Development Server
+2. **Provision an isolated PostgreSQL database and apply all 12 authoritative migrations (`prisma/migrations_pg/*.sql`):**
+
 ```bash
+node scripts/authoritative_migration_runner.mjs <isolated_target_db_name>
+```
+
+Migration `12` (`prisma/migrations_pg/20261213_phase7_rls_runtime_hardening.sql`) enforces UTC-safe session expiry (`NOW() AT TIME ZONE 'UTC'`), drops the legacy 2-argument tenant context setter, and updates `Case`, `Evidence`, and `AuditLog` RLS policies.
+
+3. **Optional synthetic demo dataset (isolated demo/test databases only):**
+
+```bash
+ALLOW_DEMO_SEED=true npm run seed:demo
+```
+
+---
+
+## Development & Verification Commands
+
+```bash
+# Development & production server
 npm run dev
-```
+npm run build
+npm start
 
-Open `http://localhost:3000/frontend/pages/dashboard.html` to access the Rakshak Forensic Console.
-
----
-
-## 🧪 Automated Verification & Testing
-
-Rakshak includes a comprehensive automated validation suite:
-
-```bash
-# 1. Validate TypeScript compilation across all routes and services
+# Static & unit checks
 npx tsc --noEmit
-
-# 2. Check static frontend integrity across all 18 HTML pages
+npm test
+node scripts/check_frontend_imports.mjs
 node scripts/check_frontend_integrity.mjs
 
-# 3. Check JavaScript module imports and asset bindings
-node scripts/check_frontend_imports.mjs
-
-# 4. Run Production Preflight Verification (all 14 governance gates)
-node scripts/verify_phase29_preflight.mjs
+# PostgreSQL security & E2E suites (each provisions & drops its own isolated DB)
+node --import ./tests/register-paths.mjs --test tests/phase1.security.test.mjs
+node --import ./tests/register-paths.mjs --test tests/phase2_2.ocr_pilot.test.mjs
+node --import ./tests/register-paths.mjs --test tests/phase3.backend.test.mjs
+node --import ./tests/register-paths.mjs --test tests/phase4.e2e.test.mjs
+node --import ./tests/register-paths.mjs --test tests/phase7.security.test.mjs
 ```
 
 ---
 
-## 📚 Core Documentation References
+## Security & RBAC Overview
 
-- 🏛️ [System Architecture](file:///e:/Rakshak/architecture.md) — Comprehensive technical pipeline, RLS tenancy, and subsystem specifications.
-- 📋 [Master Consolidated Phases Report](file:///e:/Rakshak/CONSOLIDATED_PHASES_REPORT.md) — Authoritative record of all 29 delivery milestones, metrics, and KPIs.
-- 🗺️ [Implementation Phases & Roadmap](file:///e:/Rakshak/phases.md) — Phase breakdown from initial setup to enterprise production cutover.
-- 📄 [Product Requirement Document (PRD)](file:///e:/Rakshak/prd.md) — Functional specifications, persona journeys, and scope.
-- 🗄️ [Data Requirement Document (DRD)](file:///e:/Rakshak/drd.md) — Database schema specifications and graph topologies.
-- ⚖️ [System Rules & Forensic Constraints](file:///e:/Rakshak/rules.md) — Legal and forensic guardrails.
-- 🔬 [5 Technical Pillars & Innovations](file:///e:/Rakshak/technical_pillars.md) — In-depth guide to forensic extraction and graph resolution.
-- 🚀 [Deployment Runbook](file:///e:/Rakshak/DEPLOYMENT.md) — Enterprise Docker, Nginx, and PostgreSQL deployment guide.
-- 📖 [Administrator Runbook](file:///e:/Rakshak/RAKSHAK_ADMIN_RUNBOOK.md) — Operational guidelines for platform administrators.
+- **Authentication:** `POST /api/auth/login` verifies bcrypt password hashes and issues `HttpOnly; SameSite=Lax` `rakshak_session` cookies (`Secure` in production), backed by `OfficerSession` revocation and expiry checks.
+- **Authorization:** `lib/accessControl.ts` enforces role permissions (`INVESTIGATOR`, `ANALYST`, `FORENSIC_EXAMINER`, `SUPERVISOR`, `DEPT_ADMIN`, `AUDITOR`, `ADMIN`, `SYS_ADMIN`), case assignments, and `AccessGrant` boundaries.
+- **Database Isolation:** 20 of 31 PostgreSQL tables enforce `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` with 21 policies; runtime traffic connects as `rakshak_app_user` (`rolbypassrls = false`).
+
+---
+
+## Known Limitations
+
+- `GET /api/cases/[caseId]/graph` still references legacy `services/graphService.ts` rather than `lib/graphIntelligence.ts`.
+- Evidence upload does not yet inspect magic bytes; `pdf-parse` v2 calls lack page caps and OCR runs synchronously on `/ocr`, `/extract`, and `/text`.
+- `services/translationService.ts` returns `null` (audio transcription/translation unavailable); `scripts/bootstrap_admin.mjs` and SQLite backup/restore scripts target `prisma/dev.db` rather than PostgreSQL.
+- Local `LocalFilesystemStorageAdapter` does not provide hardware WORM; privileged DB superusers could still rewrite unanchored `CustodyEvent` rows.
+
+---
+
+## Documentation Index
+
+- **Architecture:** [architecture.md](docs/architecture/architecture.md) · [drd.md](docs/architecture/drd.md) · [prd.md](docs/architecture/prd.md) · [technical_pillars.md](docs/architecture/technical_pillars.md) · [ERD Validation](docs/architecture/RAKSHAK_ERD_SCHEMA_VALIDATION_REPORT.md)
+- **Setup & Operations:** [DEPLOYMENT.md](docs/setup/DEPLOYMENT.md) · [Admin Runbook](docs/setup/RAKSHAK_ADMIN_RUNBOOK.md) · [User Guide](docs/setup/RAKSHAK_USER_GUIDE.md) · [Pilot SOP](docs/setup/SOP_PILOT_OPERATIONS.md) · [Training Guides](docs/setup/TRAINING_GUIDES.md)
+- **Security:** [System Rules](docs/security/rules.md) · [Known Limitations](docs/security/RAKSHAK_KNOWN_LIMITATIONS.md)
+- **Verification Reports:** [Phase 6 Audits](docs/reports/phase-06/RAKSHAK_PHASE6_ROUTE_AUTHORIZATION_MATRIX.md) · [Phase 7 Remediation](docs/reports/phase-07/PHASE7_SECURITY_REMEDIATION_REPORT.md) · [Phase 7.1 Verification](docs/reports/phase-07/PHASE7_1_ROUTE_AUTHORIZATION_VERIFICATION.md) · [Phase 7.2 Cutover Acceptance](docs/reports/phase-07/PHASE7_2_FINAL_ACCEPTANCE_REPORT.md)

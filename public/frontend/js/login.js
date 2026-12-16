@@ -43,17 +43,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   } catch (_) {}
 
-  // ─── Quick Fill Demo Credentials ─────────────────────────────────────────────
-  const fillDemoBtn = document.getElementById('btn-fill-demo-creds');
-  if (fillDemoBtn) {
-    fillDemoBtn.addEventListener('click', () => {
-      if (identifierInput) identifierInput.value = 'DL-CYBER-001';
-      if (passwordInput) passwordInput.value = 'Rakshak@2026!';
-      if (rememberCheckbox) rememberCheckbox.checked = true;
-      if (submitBtn) submitBtn.focus();
-    });
-  }
-
   // ─── Check Query Parameters (e.g. Session Expired or Logged Out) ────────────
   const urlParams = new URLSearchParams(window.location.search);
   const rawReturnUrl = urlParams.get('returnUrl') || urlParams.get('redirect') || '';

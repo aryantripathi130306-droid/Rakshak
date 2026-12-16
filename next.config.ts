@@ -1,18 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Serve the vanilla HTML frontend as static files
-  // The /frontend directory contains the new HTML/CSS/JS frontend
-  async redirects() {
-    return [
-      {
-        // Redirect root to the Rakshak Officer Login Portal
-        source: "/",
-        destination: "/frontend/pages/login.html",
-        permanent: false,
-      },
-    ];
-  },
+  // Opt native/worker-heavy OCR packages out of webpack bundling so Node resolves them cleanly
+  serverExternalPackages: ["pdf-parse", "tesseract.js"],
+  // Canonical frontend is served from /public/frontend/pages/*.html (root "/" redirects via app/page.tsx)
   async headers() {
     return [
       {

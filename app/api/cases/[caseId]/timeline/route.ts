@@ -8,24 +8,24 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { normalizeTimeline, classifyPhase } from "@/services/timelineService";
 import { RawEventInputSchema } from "@/lib/validators";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
 
-    const caseRecord = await prisma.case.findFirst({
-      where: {
-        OR: [{ id: caseId }, { caseNumber: caseId }],
-      },
-    });
-    if (!caseRecord) {
-      return Response.json({ error: `Case not found: ${caseId}` }, { status: 404 });
-    }
+    const authCheck = await requireCaseAccess(request, caseId, "read:content", [
+      "timeline:view",
+      "timeline:read",
+    ]);
+    if (authCheck.error) return authCheck.error;
+    const { caseRecord } = authCheck;
 
     const events = await prisma.timelineEvent.findMany({
       where: { caseId: caseRecord.id },
@@ -40,6 +40,8 @@ export async function GET(
     console.error("[GET /api/cases/[caseId]/timeline] Error:", err);
     return Response.json({ error: "Failed to fetch timeline." }, { status: 500 });
   }
+
+  });
 }
 
 const IngestEventsSchema = z.object({
@@ -59,17 +61,16 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
 
-    const caseRecord = await prisma.case.findFirst({
-      where: {
-        OR: [{ id: caseId }, { caseNumber: caseId }],
-      },
-    });
-    if (!caseRecord) {
-      return Response.json({ error: `Case not found: ${caseId}` }, { status: 404 });
-    }
+    const authCheck = await requireCaseAccess(request, caseId, "write", [
+      "case:edit",
+      "case:write",
+    ]);
+    if (authCheck.error) return authCheck.error;
+    const { caseRecord } = authCheck;
 
     const body = await request.json();
     const parsed = IngestEventsSchema.safeParse(body);
@@ -77,6 +78,18 @@ export async function POST(
       return Response.json(
         { error: "Validation failed", details: parsed.error.flatten() },
         { status: 400 }
+      );
+    }
+
+    const evIds = Array.from(new Set(parsed.data.events.map((e) => e.evidenceId)));
+    const ownedEvidence = await prisma.evidence.findMany({
+      where: { id: { in: evIds }, caseId: caseRecord.id },
+      select: { id: true },
+    });
+    if (ownedEvidence.length !== evIds.length) {
+      return Response.json(
+        { error: "Access denied or invalid evidenceId: all evidence items must belong to this case." },
+        { status: 403 }
       );
     }
 
@@ -122,4 +135,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

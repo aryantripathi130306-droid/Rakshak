@@ -358,7 +358,11 @@ function setupTabs() {
 // ─── Load Readiness Data ──────────────────────────────────────────────────────
 async function loadPilotReadinessData() {
   try {
-    const res = await fetch('/api/pilot-readiness');
+    const res = await fetch('/api/pilot-readiness', { credentials: 'include' });
+    if (res.status === 401) {
+      window.location.replace('/frontend/pages/login.html?returnUrl=' + encodeURIComponent('/frontend/pages/pilot-readiness.html'));
+      return;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     readinessState = await res.json();
     renderOverviewUI(readinessState);

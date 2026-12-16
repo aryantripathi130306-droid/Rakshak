@@ -139,6 +139,16 @@ async function loadOfficerSession() {
     }
 
     // Load onboarding requests queue
+    const meRes = await fetch('/api/auth/me', { credentials: 'include', headers });
+    let officerRole = '';
+    if (meRes.ok) {
+      const meData = await meRes.json();
+      officerRole = meData?.officer?.role || '';
+    }
+    if (!['ADMIN', 'SYS_ADMIN', 'DEPT_ADMIN'].includes(officerRole)) {
+      return;
+    }
+
     const reqRes = await fetch('/api/auth/onboard-requests', { credentials: 'include', headers });
     if (reqRes.ok) {
       const reqData = await reqRes.json();

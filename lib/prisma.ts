@@ -1,12 +1,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// lib/prisma.ts — Singleton PrismaClient with multi-engine routing guard
-// Intelligently routes to @prisma/client-pg when PostgreSQL connection URL is
-// provided, and @prisma/client when SQLite is used (with /tmp replication in serverless).
+// lib/prisma.ts — Singleton PrismaClient with multi-engine routing guard &
+// AsyncLocalStorage transaction-bound tenant proxy for PostgreSQL RLS.
 // ─────────────────────────────────────────────────────────────────────────────
 import { PrismaClient as PrismaClientSqlite } from "@prisma/client";
 import { PrismaClient as PrismaClientPg } from "@prisma/client-pg";
 import path from "node:path";
 import fs from "node:fs";
+import { getActiveTenantTx } from "@/lib/tenantContext";
 
 const rawDbUrl = process.env.PG_DATABASE_URL || process.env.DATABASE_URL || "";
 const isPostgres = rawDbUrl.startsWith("postgresql://") || rawDbUrl.startsWith("postgres://");
@@ -20,11 +20,7 @@ function createClient(): PrismaClientSqlite | PrismaClientPg {
     });
   }
 
-  // SQLite configuration
   let sqliteUrl = process.env.DATABASE_URL;
-
-  // In serverless environments (e.g. Vercel / AWS Lambda), /var/task is read-only.
-  // Replicate dev.db into /tmp/dev.db to allow write operations (sessions, audit logs).
   const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   if (isServerless) {
     try {
@@ -53,10 +49,59 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClientSqlite | undefined;
 };
 
-export const prisma: PrismaClientSqlite = (globalForPrisma.prisma ?? createClient()) as unknown as PrismaClientSqlite;
+export const basePrisma: PrismaClientSqlite = (globalForPrisma.prisma ?? createClient()) as unknown as PrismaClientSqlite;
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  globalForPrisma.prisma = basePrisma;
 }
+
+/**
+ * Request-aware Prisma proxy:
+ * When executing inside `withTenantContext()`, all model queries and raw queries
+ * automatically run on the active PostgreSQL TransactionClient so RLS policies
+ * execute on the exact same connection and transaction.
+ */
+export const prisma: PrismaClientSqlite = new Proxy(basePrisma, {
+  get(target, prop, receiver) {
+    const activeTx = getActiveTenantTx() as any;
+    if (activeTx) {
+      if (prop === "$transaction") {
+        return async (arg: any) => {
+          const sp = `sp_${Math.random().toString(36).slice(2, 10)}`;
+          if (isPostgres) {
+            await activeTx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
+          }
+          try {
+            const res =
+              typeof arg === "function"
+                ? await arg(activeTx)
+                : Array.isArray(arg)
+                ? await Promise.all(arg)
+                : (() => {
+                    throw new Error("Unsupported $transaction argument inside active tenant context");
+                  })();
+            if (isPostgres) {
+              await activeTx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
+            }
+            return res;
+          } catch (err) {
+            if (isPostgres) {
+              try {
+                await activeTx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
+              } catch {}
+            }
+            throw err;
+          }
+        };
+      }
+      if (prop in activeTx) {
+        const val = Reflect.get(activeTx, prop, activeTx);
+        return typeof val === "function" ? val.bind(activeTx) : val;
+      }
+    }
+    const val = Reflect.get(target, prop, receiver);
+    return typeof val === "function" ? val.bind(target) : val;
+  },
+});
 
 export default prisma;

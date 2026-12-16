@@ -6,7 +6,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { authenticateOfficer } from "@/services/authService";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
+import { hasPermission } from "@/lib/accessControl";
 import {
   appendCustodyEventAsync,
   verifyCustodyChainEvents,
@@ -15,24 +16,16 @@ import {
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
 
-    const evidence = (await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { sha256Hash: id }],
-      },
-      include: {
-        case: { select: { caseNumber: true } },
-      },
-    })) as any;
-
-    if (!evidence) {
-      return Response.json({ error: `Evidence not found: ${id}` }, { status: 404 });
-    }
+    const authCheck = await requireEvidenceAccess(request, id, "read:metadata");
+    if (authCheck.error) return authCheck.error;
+    const evidence = authCheck.evidence as any;
 
     const events = ((await (prisma as any).custodyEvent.findMany({
       where: { evidenceId: evidence.id },
@@ -80,50 +73,42 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
 
-    // Authentication & authorization requirement: Workstream D
-    const auth = await authenticateOfficer(request);
-    if (!auth) {
-      return Response.json(
-        { error: "Authentication required to log chain of custody events." },
-        { status: 401 }
-      );
-    }
+    const authCheck = await requireEvidenceAccess(request, id, "read:metadata");
+    if (authCheck.error) return authCheck.error;
+    const { officer, evidence } = authCheck;
 
-    if (auth.officer.status !== "ACTIVE") {
+    if (
+      !hasPermission(officer.role, "evidence:verify") &&
+      !hasPermission(officer.role, "evidence:custody:transfer") &&
+      !hasPermission(officer.role, "case:edit")
+    ) {
       return Response.json(
-        { error: "Inactive accounts cannot record chain of custody events." },
+        { error: "Access denied: Officer lacks authority to record custody events." },
         { status: 403 }
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => ({}));
     const { eventType = "OFFICER_NOTE", action, result = "SUCCESS", details } = body;
 
     if (!action || typeof action !== "string") {
       return Response.json({ error: "Missing required field: action" }, { status: 400 });
     }
 
-    const evidence = await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { sha256Hash: id }],
-      },
-    });
-
-    if (!evidence) {
-      return Response.json({ error: `Evidence not found: ${id}` }, { status: 404 });
-    }
-
     // Always attribute actor from authenticated server-side identity (reject spoofed client strings)
-    const authoritativeActor = `${auth.officer.name} (${auth.officer.badgeNumber})`;
+    const authoritativeActor = `${officer.name} (${officer.badgeNumber})`;
 
     const newEvent = await appendCustodyEventAsync({
       evidenceId: evidence.id,
@@ -133,9 +118,9 @@ export async function POST(
       result: ["SUCCESS", "VERIFIED", "FAILED", "WARNING"].includes(result) ? result : "SUCCESS",
       details: {
         ...(typeof details === "object" && details !== null ? details : { note: details }),
-        officerId: auth.officer.id,
-        officerBadge: auth.officer.badgeNumber,
-        departmentId: auth.officer.departmentId,
+        officerId: officer.id,
+        officerBadge: officer.badgeNumber,
+        departmentId: officer.departmentId,
       },
     });
 
@@ -163,6 +148,8 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }
 
 // ── Immutability Enforcement: Reject Mutation Attempts ──────────────────────────

@@ -3,6 +3,7 @@
 // Rakshak v3.0 — Dedicated Supervisor Approval Issuance Endpoint
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
 import { createSupervisorApprovalAsync } from "@/lib/supervisorApproval";
@@ -13,6 +14,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   const { caseId } = await params;
 
   try {
@@ -95,4 +97,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

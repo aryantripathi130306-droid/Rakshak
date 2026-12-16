@@ -13,27 +13,23 @@ import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import { bufferToText } from "@/services/extractionService";
 import { performForensicTextExtraction } from "@/services/ocrService";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 const MAX_TEXT_LENGTH = 500_000; // 500KB text limit for browser rendering
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
 
-    const evidence = await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { sha256Hash: id }],
-      },
-    });
-
-    if (!evidence) {
-      return Response.json({ error: `Evidence not found: ${id}` }, { status: 404 });
-    }
+    const authCheck = await requireEvidenceAccess(request, id, "read:metadata");
+    if (authCheck.error) return authCheck.error;
+    const evidence = authCheck.evidence;
 
     // Determine if this file type has meaningful text content
     const mimeType = evidence.mimeType || "application/octet-stream";
@@ -205,4 +201,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

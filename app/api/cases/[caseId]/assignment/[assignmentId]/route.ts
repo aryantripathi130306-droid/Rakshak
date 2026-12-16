@@ -3,6 +3,7 @@
 // Rakshak v3.0 — Dedicated Case Assignment Revocation Endpoint
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
 import { revokeCaseAssignment } from "@/lib/caseAssignment";
@@ -13,6 +14,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string; assignmentId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   const { caseId, assignmentId } = await params;
 
   try {
@@ -69,4 +71,6 @@ export async function DELETE(
       { status: 500 }
     );
   }
+
+  });
 }

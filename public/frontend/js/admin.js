@@ -118,6 +118,15 @@ function showToast(message, type = "info") {
   }, 3500);
 }
 
+function updateSummaryMetrics() {
+  const elTotal = document.getElementById("stat-total-officers");
+  const elActive = document.getElementById("stat-active-accounts");
+  const elPending = document.getElementById("stat-pending-approvals");
+  if (elTotal) elTotal.textContent = String(state.totalOfficersCount || 0);
+  if (elActive) elActive.textContent = String(state.activeAccountsCount || 0);
+  if (elPending) elPending.textContent = String(state.pendingApprovalsCount || 0);
+}
+
 // ─── Render Officer Directory Table ───────────────────────────────────────────
 function renderTable() {
   if (!DOM.tableBody) return;

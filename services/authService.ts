@@ -76,11 +76,12 @@ export async function verifyPassword(plainText: string, hash: string): Promise<b
 
 // ─── Session Management ───────────────────────────────────────────────────────
 
-const SESSION_TTL_HOURS = 24;
+const parsedTtl = parseInt(process.env.SESSION_TTL_HOURS || "24", 10);
+const SESSION_TTL_HOURS = Number.isFinite(parsedTtl) && parsedTtl > 0 ? parsedTtl : 24;
 
 export async function createSession(
   officerId: string,
-  ipAddress?: string,
+  ipAddress?: string | null,
   userAgent?: string
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = crypto.randomBytes(32).toString("hex");
@@ -93,7 +94,7 @@ export async function createSession(
         token,
         officerId,
         expiresAt,
-        ipAddress: ipAddress || "103.45.67.89",
+        ipAddress: ipAddress || null,
         userAgent: userAgent || "Rakshak-Workstation",
       },
     });
@@ -174,7 +175,9 @@ export async function authenticateOfficer(
         const originUrl = new URL(origin);
         const hostHeader = request.headers.get("host") || request.nextUrl.host;
         const requestHost = hostHeader.split(":")[0];
-        if (originUrl.hostname !== requestHost && originUrl.hostname !== "localhost" && originUrl.hostname !== "127.0.0.1") {
+        const isLocalDev = process.env.NODE_ENV !== "production";
+        const isLocalOrigin = originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1";
+        if (originUrl.hostname !== requestHost && !(isLocalDev && isLocalOrigin)) {
           console.warn(`[CSRF Protection] Origin mismatch: ${originUrl.hostname} vs ${requestHost}`);
           return null;
         }
@@ -248,7 +251,7 @@ export async function logAuditEvent(input: AuditLogInput): Promise<any> {
         targetId: input.targetId || null,
         details: input.details,
         result: input.result || "SUCCESS",
-        ipAddress: input.ipAddress || "103.45.67.89",
+        ipAddress: input.ipAddress || null,
         metadata: input.metadata ? JSON.stringify(input.metadata) : null,
       },
     });

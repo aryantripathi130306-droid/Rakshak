@@ -52,10 +52,10 @@ export async function PATCH(
       return Response.json({ error: "Authentication required" }, { status: 401 });
     }
 
-    // Role gate: Only ADMIN or INVESTIGATOR can triage, reassign, or resolve items
-    if (auth.officer.role !== "ADMIN" && auth.officer.role !== "INVESTIGATOR") {
+    // Role gate: Only authorized admin/supervisory/investigator roles can triage, reassign, or resolve items
+    if (!["ADMIN", "SYS_ADMIN", "DEPT_ADMIN", "SUPERVISOR", "INVESTIGATOR"].includes(auth.officer.role)) {
       return Response.json(
-        { error: "Forbidden: Only Admin or Investigator roles may update defect status or assignments" },
+        { error: "Forbidden: Insufficient permissions to update defect status or assignments" },
         { status: 403 }
       );
     }

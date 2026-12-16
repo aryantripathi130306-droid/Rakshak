@@ -8,14 +8,20 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireAuth, withRlsSession } from "@/lib/apiAuth";
+import { canAccessCaseAsync, getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
+    const authCheck = await requireAuth(request, ["entities:view", "entity:read"]);
+    if (authCheck.error) return authCheck.error;
+
     const { id } = await params;
 
     if (!id || typeof id !== "string") {
@@ -43,13 +49,24 @@ export async function GET(
     }
 
     const factAny = fact as any;
+    if (factAny.evidence?.case) {
+      const accessCheck = await canAccessCaseAsync(authCheck.officer, factAny.evidence.case, "read:content");
+      if (!accessCheck.allowed) {
+        return Response.json(
+          { error: accessCheck.reason || "Access denied: unauthorized entity access." },
+          { status: 403 }
+        );
+      }
+    }
 
-    // Find all other ExtractedFact records with the same normalized value and entity type
+    // Find all other ExtractedFact records with the same normalized value and entity type (department-scoped)
+    const deptFilter = getDepartmentScopeFilter(authCheck.officer);
     const relatedFacts = await prisma.extractedFact.findMany({
       where: {
         normalizedValue: factAny.normalizedValue,
         entityType: factAny.entityType,
         id: { not: factAny.id },
+        evidence: { case: deptFilter },
       },
       include: {
         evidence: {
@@ -76,11 +93,12 @@ export async function GET(
       take: 50,
     });
 
-    // Find cross-case entity links (CaseEntity table)
+    // Find cross-case entity links (CaseEntity table, department-scoped)
     const crossCaseLinks = await prisma.caseEntity.findMany({
       where: {
         normalizedValue: factAny.normalizedValue,
         entityType: factAny.entityType,
+        case: deptFilter,
       },
       include: {
         case: {
@@ -183,4 +201,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

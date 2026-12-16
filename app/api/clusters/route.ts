@@ -4,6 +4,7 @@
 // POST /api/clusters — create or merge cluster
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer } from "@/services/authService";
 import { canAccessCaseAsync, hasPermission } from "@/lib/accessControl";
@@ -12,6 +13,7 @@ import { autoDetectClusters } from "@/services/clusterService";
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const authResult = await authenticateOfficer(request);
     if (!authResult) {
@@ -56,38 +58,101 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
-    const body = await request.json();
-    const { name, theme, caseIds, notes } = body;
-
-    if (!name || !caseIds || !Array.isArray(caseIds)) {
-      return Response.json({ error: "Missing required fields: name, caseIds" }, { status: 400 });
+    const authResult = await authenticateOfficer(request);
+    if (!authResult) {
+      return Response.json({ error: "Unauthorized: Active session required." }, { status: 401 });
+    }
+    const { officer } = authResult;
+    if (officer.status !== "ACTIVE") {
+      return Response.json(
+        { error: `Forbidden: Officer account is ${officer.status}.` },
+        { status: 403 }
+      );
+    }
+    if (!hasPermission(officer.role, "case:edit") && !hasPermission(officer.role, "case:write")) {
+      return Response.json(
+        { error: "Forbidden: Officer lacks authority to create case clusters." },
+        { status: 403 }
+      );
     }
 
-    const cluster = await prisma.caseCluster.create({
-      data: {
-        name,
-        theme: theme || "Task_Scam",
-        status: "ACTIVE",
-        confidence: "CONFIRMED",
-        notes: notes || "",
-        memberships: {
-          create: caseIds.map((cid: string) => ({
-            caseId: cid,
-            reason: "Investigator manual linkage",
-          })),
-        },
-      },
-      include: {
-        memberships: {
-          include: {
-            case: true,
+    const body = await request.json().catch(() => ({}));
+    const rawName = typeof body.name === "string" ? body.name.trim() : "";
+    const rawTheme = typeof body.theme === "string" ? body.theme.trim() : "Task_Scam";
+    const rawNotes = typeof body.notes === "string" ? body.notes.trim() : "";
+    const rawCaseIds = Array.isArray(body.caseIds) ? body.caseIds : null;
+
+    if (!rawName || rawName.length > 200 || !rawCaseIds || rawCaseIds.length === 0) {
+      return Response.json(
+        { error: "Missing or invalid required fields: name (1-200 chars) and non-empty caseIds array" },
+        { status: 400 }
+      );
+    }
+
+    const uniqueCaseIds: string[] = Array.from(
+      new Set(
+        rawCaseIds
+          .filter((cid: unknown): cid is string => typeof cid === "string" && cid.trim().length > 0)
+          .map((cid: string) => cid.trim())
+      )
+    );
+    if (uniqueCaseIds.length === 0 || uniqueCaseIds.length > 50) {
+      return Response.json(
+        { error: "Invalid caseIds: must contain 1 to 50 valid case IDs." },
+        { status: 400 }
+      );
+    }
+
+    const cases = await prisma.case.findMany({
+      where: { id: { in: uniqueCaseIds } },
+    });
+    if (cases.length !== uniqueCaseIds.length) {
+      return Response.json(
+        { error: "One or more specified cases were not found." },
+        { status: 404 }
+      );
+    }
+
+    for (const c of cases) {
+      const accessCheck = await canAccessCaseAsync(officer, c, "write");
+      if (!accessCheck.allowed) {
+        return Response.json(
+          { error: accessCheck.reason || `Access denied for case ${c.caseNumber || c.id}.` },
+          { status: 403 }
+        );
+      }
+    }
+
+    const cluster = await prisma.$transaction(async (tx) => {
+      return tx.caseCluster.create({
+        data: {
+          name: rawName,
+          theme: rawTheme || "Task_Scam",
+          status: "ACTIVE",
+          confidence: "CONFIRMED",
+          notes: rawNotes,
+          memberships: {
+            create: uniqueCaseIds.map((cid: string) => ({
+              caseId: cid,
+              reason: `Manual cluster linkage by ${officer.name} (${officer.badgeNumber})`,
+            })),
           },
         },
-      },
+        include: {
+          memberships: {
+            include: {
+              case: true,
+            },
+          },
+        },
+      });
     });
 
     return Response.json({ cluster }, { status: 201 });
@@ -98,4 +163,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

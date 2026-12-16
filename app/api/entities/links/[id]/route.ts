@@ -6,6 +6,7 @@
 // and complete immutable review decision history.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer } from "@/services/authService";
 import { canAccessCase, hasPermission } from "@/lib/accessControl";
@@ -16,6 +17,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const authResult = await authenticateOfficer(request);
     if (!authResult) {
@@ -92,4 +94,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

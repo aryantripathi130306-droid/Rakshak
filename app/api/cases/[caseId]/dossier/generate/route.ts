@@ -3,6 +3,7 @@
 // POST /api/cases/:caseId/dossier/generate — Assemble & persist evidence-backed dossier
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
 import { assembleInvestigativeDossier } from "@/lib/dossierGeneration";
 
@@ -12,6 +13,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -61,4 +63,6 @@ export async function POST(
     console.error("[POST /api/cases/[caseId]/dossier/generate] Error:", err);
     return Response.json({ error: "Failed to generate investigative dossier" }, { status: 500 });
   }
+
+  });
 }

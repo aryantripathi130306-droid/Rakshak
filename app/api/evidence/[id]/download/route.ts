@@ -7,6 +7,7 @@
 // Records an append-only CustodyEvent on each access.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { isValidSha256 } from "@/lib/crypto";
 import {
@@ -21,6 +22,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const { searchParams } = new URL(request.url);
@@ -199,4 +201,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

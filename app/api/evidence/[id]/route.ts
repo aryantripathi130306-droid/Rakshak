@@ -17,24 +17,24 @@ import path from "path";
 import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import { sha256OfBuffer } from "@/lib/crypto";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
+import { getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
 
-    if (!id || typeof id !== "string") {
-      return Response.json({ error: "Missing or invalid evidence id" }, { status: 400 });
-    }
+    const authCheck = await requireEvidenceAccess(request, id, "read:metadata");
+    if (authCheck.error) return authCheck.error;
 
     const evidence = await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { fileName: id }, { sha256Hash: id }],
-      },
+      where: { id: authCheck.evidence.id },
       include: {
         case: true,
         facts: {
@@ -86,10 +86,12 @@ export async function GET(
     }> = [];
 
     if (normalizedValues.length > 0) {
+      const deptFilter = getDepartmentScopeFilter(authCheck.officer);
       const matchedEntities = await prisma.caseEntity.findMany({
         where: {
           normalizedValue: { in: normalizedValues },
           caseId: { not: evidence.caseId },
+          case: deptFilter,
         },
         include: {
           case: {
@@ -226,6 +228,8 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 function formatBytes(bytes: number): string {

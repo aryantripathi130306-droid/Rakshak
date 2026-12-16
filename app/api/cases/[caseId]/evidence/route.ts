@@ -6,6 +6,7 @@
 // dual SHA-256 hashes, integrity verification status, category, and metadata.
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission, canAccessDepartmentAsync } from "@/services/authService";
 
@@ -15,6 +16,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -105,6 +107,8 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 function formatBytes(bytes: number): string {

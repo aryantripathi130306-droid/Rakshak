@@ -4,11 +4,15 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireAuth } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   try {
+    const authCheck = await requireAuth(request);
+    if (authCheck.error) return authCheck.error;
+
     const { searchParams } = new URL(request.url);
     const act = searchParams.get("act");
 

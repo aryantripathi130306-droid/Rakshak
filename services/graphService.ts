@@ -5,6 +5,7 @@
 // Graph resolution is O(E · log E) — fast enough for real-time responses.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { PrismaClient } from "@prisma/client";
+import { getDepartmentScopeFilter, type OfficerProfile } from "@/lib/accessControl";
 import {
   type GraphNode,
   type GraphEdge,
@@ -79,9 +80,11 @@ function computeCaseRisk(highEntityCount: number): {
 export async function resolveGraphIntelligence(
   caseId: string,
   prisma: PrismaClient,
-  filters?: GraphFilterOptions
+  filters?: GraphFilterOptions,
+  officer?: OfficerProfile
 ): Promise<GraphIntelligenceResponse> {
   const isGlobal = !caseId || caseId.toUpperCase() === "ALL";
+  const deptScope = officer ? getDepartmentScopeFilter(officer) : undefined;
 
   // 1. Find the target case if not global
   let anchorCase: { id: string; caseNumber: string; incidentType: string; jurisdiction?: string | null; amountDefrauded?: number | null; status?: string } | null = null;
@@ -139,30 +142,34 @@ export async function resolveGraphIntelligence(
 
     const normalizedValues = anchorEntities.map((e) => e.normalizedValue);
 
-    // Shared entities across other cases
-    const linkedEntities = await prisma.caseEntity.findMany({
-      where: {
-        normalizedValue: { in: normalizedValues },
-        caseId: { not: anchorCase.id },
-      },
-      include: {
-        case: {
-          select: {
-            id: true,
-            caseNumber: true,
-            incidentType: true,
-            jurisdiction: true,
-            amountDefrauded: true,
-            status: true,
+    // Shared entities across other cases (scoped to authorized department/grants)
+    const linkedEntities = normalizedValues.length > 0
+      ? await prisma.caseEntity.findMany({
+          where: {
+            normalizedValue: { in: normalizedValues },
+            caseId: { not: anchorCase.id },
+            ...(deptScope ? { case: deptScope } : {}),
           },
-        },
-      },
-    });
+          include: {
+            case: {
+              select: {
+                id: true,
+                caseNumber: true,
+                incidentType: true,
+                jurisdiction: true,
+                amountDefrauded: true,
+                status: true,
+              },
+            },
+          },
+        })
+      : [];
 
     allCaseEntities = [...anchorEntities, ...linkedEntities];
   } else {
-    // Global mode: load all case entities
+    // Global mode: load authorized case entities
     allCaseEntities = await prisma.caseEntity.findMany({
+      where: deptScope ? { case: deptScope } : undefined,
       include: {
         case: {
           select: {

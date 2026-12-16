@@ -79,7 +79,7 @@ const NAV_ITEMS = [
 ];
 
 const SECONDARY_NAV = [
-  { label: 'System Settings',   icon: '⚙',  href: '#', disabled: true },
+  { label: 'Officer Portal',    icon: '🔐', href: '/frontend/pages/login.html', disabled: false },
 ];
 
 // ─── Sidebar HTML ─────────────────────────────────────────────────────────────
@@ -103,21 +103,18 @@ function buildSidebarHTML(activeTab, officer) {
   }).join('');
 
   const secondaryNav = SECONDARY_NAV.map(item => `
-    <button class="nav-item disabled" disabled
-      title="${escapeHtml(item.label)} — Not yet available"
-      aria-disabled="true">
+    <a href="${item.href}" class="nav-item" aria-label="${escapeHtml(item.label)}">
       <span class="nav-icon" aria-hidden="true">${item.icon}</span>
       <span class="nav-label">${escapeHtml(item.label)}</span>
-      <span class="nav-badge roadmap">SOON</span>
-    </button>
+    </a>
   `).join('');
 
   const officerJurisdiction = officer?.jurisdiction
     ? `${escapeHtml(officer.jurisdiction)} · ${escapeHtml(officer.unit || 'Cyber Crime Branch')}`
-    : 'Cyber Crime Branch · Chandigarh';
+    : 'Session Verification Required';
   const officerDisplay = officer?.name
     ? `${escapeHtml(officer.designation || 'Officer')} ${escapeHtml(officer.name)} (${escapeHtml(officer.badgeNumber)})`
-    : 'SI R.S. Meena (CCB-1147)';
+    : 'Unauthenticated';
 
   return `
     <!-- Logo -->

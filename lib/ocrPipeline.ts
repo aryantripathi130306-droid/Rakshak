@@ -12,20 +12,54 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import crypto from "node:crypto";
 import os from "node:os";
-import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import Tesseract from "tesseract.js";
 import prisma from "./prisma.ts";
 import { canAccessDepartmentAsync } from "./accessControl.ts";
+import { appendCustodyEventAsync } from "./custodyChain.ts";
 
 export const MAX_OCR_FILE_SIZE = 25 * 1024 * 1024; // 25 MB max
 export const OCR_TIMEOUT_MS = 45_000; // 45 seconds
 
-const nodeRequire = createRequire(process.cwd() + "/package.json");
+// Safe Node.js environment polyfills required by pdf-parse v2 in Next.js runtime
+if (typeof (globalThis as any).DOMMatrix === "undefined") {
+  (globalThis as any).DOMMatrix = class {
+    a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
+    translate() { return this; }
+    scale() { return this; }
+    preMultiplySelf() { return this; }
+    invertSelf() { return this; }
+    multiplySelf() { return this; }
+  };
+}
+if (typeof (globalThis as any).ImageData === "undefined") {
+  (globalThis as any).ImageData = class {};
+}
+if (typeof (globalThis as any).Path2D === "undefined") {
+  (globalThis as any).Path2D = class { addPath() {} };
+}
 
 // Helper function to lazy-load pdf-parse in Next.js runtime
-function getPdfParser(): any {
+async function getPdfParser(): Promise<any> {
   try {
-    return nodeRequire("pdf-parse");
+    if (!(globalThis as any).pdfjsWorker) {
+      try {
+        const workerPath = path.join(
+          process.cwd(),
+          "node_modules",
+          "pdf-parse",
+          "dist",
+          "pdf-parse",
+          "cjs",
+          "pdf.worker.mjs"
+        );
+        const worker = await import(/* webpackIgnore: true */ pathToFileURL(workerPath).href);
+        (globalThis as any).pdfjsWorker = worker;
+      } catch (e) {
+        console.warn("[OcrPipeline] Could not preload pdf.worker.mjs:", e);
+      }
+    }
+    return await import("pdf-parse");
   } catch (err) {
     console.error("[OcrPipeline] Error requiring pdf-parse:", err);
     return null;
@@ -195,7 +229,7 @@ async function processPdfExtraction(
 ): Promise<OcrResult> {
   const startTime = Date.now();
   try {
-    const pdfParse = getPdfParser();
+    const pdfParse = await getPdfParser();
     if (!pdfParse) {
       throw new Error("PDF parser engine failed to initialize");
     }
@@ -514,7 +548,8 @@ export async function executeSecureOcrJob(
   // 5. Binary Retrieval
   let fileBuffer = providedBuffer;
   if (!fileBuffer) {
-    const coldStoragePath = path.join(process.cwd(), "uploads", "raw", `${evidence.sha256Hash}.bin`);
+    const storageRoot = process.env.EVIDENCE_STORAGE_PATH || path.join(process.cwd(), "uploads", "raw");
+    const coldStoragePath = path.join(storageRoot, `${evidence.sha256Hash}.bin`);
     try {
       fileBuffer = await fs.readFile(coldStoragePath);
     } catch {
@@ -675,38 +710,28 @@ export async function executeSecureOcrJob(
     },
   });
 
-  // 12. Record Custody Event
-  const eventDigest = crypto
-    .createHash("sha256")
-    .update(`OCR:${evidence.id}:${artifact.id}:${durationMs}`)
-    .digest("hex");
-  const genesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
-
-  await p.custodyEvent
-    .create({
-      data: {
-        evidenceId: evidence.id,
-        sequenceNumber: 1,
-        eventType: "OCR_EXTRACTION",
-        actor: `${ocrResult.engine} (${options.callerBadge || options.callerRole})`,
-        action: isFailed
-          ? `Forensic OCR extraction failed: ${ocrResult.error || "Unknown error"}`
-          : `Forensic OCR extraction completed (${ocrResult.charCount} chars, ${ocrResult.confidence}% confidence)`,
-        result: isFailed ? "FAILED" : "SUCCESS",
-        prevEventHash: genesisHash,
-        eventHash: eventDigest,
-        details: JSON.stringify({
-          artifactId: artifact.id,
-          engine: ocrResult.engine,
-          engineVersion: ocrResult.engineVersion,
-          durationMs,
-          charCount: ocrResult.charCount,
-          confidence: ocrResult.confidence,
-          pageCount: ocrResult.pageCount,
-        }),
+  // 12. Record Custody Event via canonical V2 chain (safe under concurrency & active tx)
+  await appendCustodyEventAsync(
+    {
+      evidenceId: evidence.id,
+      eventType: "OCR_EXTRACTION",
+      actor: `${ocrResult.engine} (${options.callerBadge || options.callerRole})`,
+      action: isFailed
+        ? `Forensic OCR extraction failed: ${ocrResult.error || "Unknown error"}`
+        : `Forensic OCR extraction completed (${ocrResult.charCount} chars, ${ocrResult.confidence}% confidence)`,
+      result: isFailed ? "FAILED" : "SUCCESS",
+      details: {
+        artifactId: artifact.id,
+        engine: ocrResult.engine,
+        engineVersion: ocrResult.engineVersion,
+        durationMs,
+        charCount: ocrResult.charCount,
+        confidence: ocrResult.confidence,
+        pageCount: ocrResult.pageCount,
       },
-    })
-    .catch(() => {});
+    },
+    p
+  ).catch(() => {});
 
   if (isFailed) {
     throw new Error(`OCR processing failed: ${ocrResult.error || "Unknown extraction error"}`);

@@ -4,10 +4,11 @@
 // Centrally maintained manifest, deterministic dependency order, cryptographic
 // file verification, ON_ERROR_STOP=1 fail-closed execution, and catalog validation.
 // ─────────────────────────────────────────────────────────────────────────────
-import { execFileSync, execSync } from "node:child_process";
+import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { PrismaClient as PrismaClientPg } from "@prisma/client-pg";
 import { validateSecurityBaseline } from "./validate_security_baseline.mjs";
 
 export const PSQL_PATH = "C:\\Program Files\\PostgreSQL\\16\\bin\\psql.exe";
@@ -114,6 +115,13 @@ export const AUTHORITATIVE_MIGRATIONS = Object.freeze([
     expectedSha256: "80439644430ea214a1d8962b7776892ec4905826bae1189bfeff49b5dec1a43f",
     description: "OCR extracted text artifacts and fact review history RLS policies",
   },
+  {
+    sequence: 12,
+    file: "20261213_phase7_rls_runtime_hardening.sql",
+    relPath: "prisma/migrations_pg/20261213_phase7_rls_runtime_hardening.sql",
+    expectedSha256: "7db94726ed7f9484f2b8cbc29af75b81cdfb909d64003c22492c9ff5176b5b0e",
+    description: "Phase 7 UTC expiry fix, drop legacy 2-arg setter, AccessGrant & AuditLog RLS",
+  },
 ]);
 
 function sha256File(filePath) {
@@ -170,10 +178,22 @@ export function verifyMigrationInventory(migrationsDir = "prisma/migrations_pg")
  * Provisions a fresh isolated PostgreSQL test database cleanly using the authoritative sequence.
  */
 export async function provisionAuthoritativeDatabase(targetDb, options = {}) {
+  let envHost = "127.0.0.1";
+  let envUser = "postgres";
+  let envPassword = "change_me_in_vault";
+  if (process.env.MIGRATION_DATABASE_URL) {
+    try {
+      const parsed = new URL(process.env.MIGRATION_DATABASE_URL);
+      if (parsed.hostname) envHost = parsed.hostname;
+      if (parsed.username) envUser = decodeURIComponent(parsed.username);
+      if (parsed.password) envPassword = decodeURIComponent(parsed.password);
+    } catch {}
+  }
+
   const {
-    host = "127.0.0.1",
-    user = "postgres",
-    password = "change_me_in_vault",
+    host = envHost,
+    user = envUser,
+    password = envPassword,
     skipBaselineValidation = false,
   } = options;
 
@@ -222,27 +242,27 @@ export async function provisionAuthoritativeDatabase(targetDb, options = {}) {
 
   // Gate 3: Check that target database does not already exist
   console.log(`[2/6] Verifying database isolation for '${sanitizedTarget}'...`);
-  const checkRaw = execFileSync(
-    PSQL_PATH,
-    ["-h", host, "-U", user, "-t", "-A", "-c", `SELECT count(*) FROM pg_database WHERE datname = '${sanitizedTarget}';`],
-    { env, encoding: "utf8" }
-  ).trim();
-
-  const preExists = parseInt(checkRaw, 10) > 0;
-  if (preExists) {
-    throw new Error(
-      `FATAL SAFETY VIOLATION: Database '${sanitizedTarget}' already exists. Refusing to overwrite or reuse an existing database.`
+  const maintUrl = `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:5432/postgres`;
+  const maintPrisma = new PrismaClientPg({ datasources: { db: { url: maintUrl } } });
+  try {
+    const preRows = await maintPrisma.$queryRawUnsafe(
+      `SELECT count(*)::int AS cnt FROM pg_database WHERE datname = '${sanitizedTarget}';`
     );
-  }
-  console.log(`  ✓ Confirmed '${sanitizedTarget}' does not exist.`);
+    const preExists = Number(preRows?.[0]?.cnt || 0) > 0;
+    if (preExists) {
+      throw new Error(
+        `FATAL SAFETY VIOLATION: Database '${sanitizedTarget}' already exists. Refusing to overwrite or reuse an existing database.`
+      );
+    }
+    console.log(`  ✓ Confirmed '${sanitizedTarget}' does not exist.`);
 
-  // Gate 4: Create fresh database
-  console.log(`[3/6] Creating fresh database '${sanitizedTarget}'...`);
-  execFileSync(PSQL_PATH, ["-h", host, "-U", user, "-c", `CREATE DATABASE "${sanitizedTarget}";`], {
-    env,
-    encoding: "utf8",
-  });
-  console.log(`  ✓ Database created successfully.`);
+    // Gate 4: Create fresh database
+    console.log(`[3/6] Creating fresh database '${sanitizedTarget}'...`);
+    await maintPrisma.$executeRawUnsafe(`CREATE DATABASE "${sanitizedTarget}";`);
+    console.log(`  ✓ Database created successfully.`);
+  } finally {
+    await maintPrisma.$disconnect().catch(() => {});
+  }
 
   // Gate 5: Deploy baseline Prisma schema cleanly
   console.log(`[4/6] Deploying Prisma PostgreSQL schema (zero data-loss mode)...`);
@@ -254,15 +274,14 @@ export async function provisionAuthoritativeDatabase(targetDb, options = {}) {
   console.log(`  ✓ Base schema deployed cleanly.`);
 
   // Gate 6: Apply all migrations in exact sequence with ON_ERROR_STOP=1
-  console.log(`[5/6] Applying authoritative migrations with ON_ERROR_STOP=1...`);
+  console.log(`[5/6] Applying authoritative migrations via Prisma DB execute...`);
   const appliedMigrations = [];
 
   for (const item of AUTHORITATIVE_MIGRATIONS) {
     const fullPath = path.resolve(item.relPath);
     try {
-      execFileSync(
-        PSQL_PATH,
-        ["-h", host, "-U", user, "-d", sanitizedTarget, "-v", "ON_ERROR_STOP=1", "-f", fullPath],
+      execSync(
+        `npx.cmd prisma db execute --file "${fullPath}" --schema prisma/schema.postgresql.prisma`,
         { env, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
       );
       appliedMigrations.push({
@@ -270,7 +289,7 @@ export async function provisionAuthoritativeDatabase(targetDb, options = {}) {
         file: item.file,
         status: "APPLIED",
       });
-      console.log(`  ✓ [${item.sequence}/11] Applied ${item.file}`);
+      console.log(`  ✓ [${item.sequence}/${AUTHORITATIVE_MIGRATIONS.length}] Applied ${item.file}`);
     } catch (err) {
       const rawStderr = err.stderr ? err.stderr.toString().trim() : err.message;
       // Sanitize any password leakage

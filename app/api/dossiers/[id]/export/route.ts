@@ -3,6 +3,7 @@
 // GET /api/dossiers/:id/export — Controlled export (JSON or Text/PDF)
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import { authenticateOfficer, logAuditEvent } from "@/services/authService";
 import { exportInvestigativeDossier, type ExportFormat } from "@/lib/dossierExport";
 
@@ -12,6 +13,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -58,4 +60,6 @@ export async function GET(
     console.error("[GET /api/dossiers/[id]/export] Error:", err);
     return Response.json({ error: "Failed to export dossier" }, { status: 500 });
   }
+
+  });
 }

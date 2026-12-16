@@ -11,6 +11,8 @@ import {
   getEvidenceDetail,
   reverifyEvidence,
   getEvidenceCustody,
+  getEvidenceOcr,
+  triggerOcr,
   uploadEvidence,
   getEvidenceDownloadUrl,
   getCases,
@@ -852,41 +854,139 @@ async function renderCustodyTab(item) {
   }
 }
 
-// ─── 12. Analysis Tab ─────────────────────────────────────────────────────────
+// ─── 12. Analysis & OCR Tab ───────────────────────────────────────────────────
+let ocrInFlightForId = null;
+
 function renderAnalysisTab(item) {
   const container = document.getElementById('detail-analysis-content');
   if (!container) return;
 
   const entities = item.extractedEntities || item.facts || [];
-
-  if (entities.length === 0) {
-    container.innerHTML = `
-      <div class="neu-empty-row" style="padding:20px;">
-        <span style="font-size:13px;font-weight:600;">No Entities Extracted</span>
-        <span style="font-size:11.5px;color:var(--neu-secondary);">Automated entity extraction and NLP analysis have not detected recognized identifiers in this asset.</span>
-      </div>
-    `;
-    return;
-  }
+  const isBusy = ocrInFlightForId === item.id;
 
   container.innerHTML = `
-    <div style="font-size:12px;font-weight:700;color:var(--neu-navy);margin-bottom:12px;">
-      Recognized Entities (${entities.length})
+    <div id="ocr-status-panel" style="margin-bottom:14px;padding:12px;border-radius:10px;background:rgba(241,245,249,0.75);border:1px solid rgba(148,163,184,0.3);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--neu-navy);">Forensic OCR &amp; Text Extraction</div>
+          <div id="ocr-telemetry-line" style="font-size:11px;color:var(--neu-secondary);margin-top:2px;">Loading OCR artifact status…</div>
+        </div>
+        <button id="btn-trigger-ocr" class="neu-btn-sm" ${isBusy ? 'disabled' : ''} style="padding:6px 12px;border-radius:8px;border:none;background:#1E66CF;color:#fff;font-size:11.5px;font-weight:600;cursor:pointer;">
+          ${isBusy ? 'Processing OCR…' : 'Run Forensic OCR'}
+        </button>
+      </div>
+      <div id="ocr-feedback-banner" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;font-size:11.5px;"></div>
+      <div id="ocr-text-preview-wrap" style="display:none;margin-top:10px;">
+        <div style="font-size:11px;font-weight:600;color:var(--neu-navy);margin-bottom:4px;">Extracted Text Preview</div>
+        <pre id="ocr-text-preview" style="max-height:140px;overflow:auto;padding:8px;border-radius:8px;background:#0F172A;color:#E2E8F0;font-family:var(--font-mono);font-size:11px;white-space:pre-wrap;word-break:break-word;margin:0;"></pre>
+      </div>
     </div>
-    <div class="neu-entity-chips-grid">
-      ${entities.map(ent => {
-        const colorCfg = getEntityColor(ent.type || ent.entityType);
-        const val = ent.value || ent.normalizedValue || ent.rawValue;
-        const conf = ent.confidence ? ` (${Math.round(ent.confidence * 100)}%)` : '';
-        return `
-          <div class="neu-entity-chip" style="background:${colorCfg.bg};border:1px solid ${colorCfg.border};color:${colorCfg.color};">
-            <span class="neu-entity-type">${escapeHtml(ent.type || ent.entityType)}</span>
-            <span class="neu-entity-val">${escapeHtml(val)}${conf}</span>
-          </div>
-        `;
-      }).join('')}
+    <div id="analysis-entities-section">
+      ${entities.length === 0 ? `
+        <div class="neu-empty-row" style="padding:20px;">
+          <span style="font-size:13px;font-weight:600;">No Entities Extracted</span>
+          <span style="font-size:11.5px;color:var(--neu-secondary);">Automated entity extraction and NLP analysis have not detected recognized identifiers in this asset yet.</span>
+        </div>
+      ` : `
+        <div style="font-size:12px;font-weight:700;color:var(--neu-navy);margin-bottom:12px;">
+          Recognized Entities (${entities.length})
+        </div>
+        <div class="neu-entity-chips-grid">
+          ${entities.map(ent => {
+            const colorCfg = getEntityColor(ent.type || ent.entityType);
+            const val = ent.value || ent.normalizedValue || ent.rawValue;
+            const conf = ent.confidence ? ` (${Math.round(ent.confidence * 100)}%)` : '';
+            return `
+              <div class="neu-entity-chip" style="background:${colorCfg.bg};border:1px solid ${colorCfg.border};color:${colorCfg.color};">
+                <span class="neu-entity-type">${escapeHtml(ent.type || ent.entityType)}</span>
+                <span class="neu-entity-val">${escapeHtml(val)}${conf}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
     </div>
   `;
+
+  const btnOcr = document.getElementById('btn-trigger-ocr');
+  const telemetryEl = document.getElementById('ocr-telemetry-line');
+  const bannerEl = document.getElementById('ocr-feedback-banner');
+  const previewWrap = document.getElementById('ocr-text-preview-wrap');
+  const previewPre = document.getElementById('ocr-text-preview');
+
+  const applyOcrPayload = (payload) => {
+    if (state.selectedItem?.id !== item.id) return;
+    const ocr = payload?.ocr || {};
+    const status = ocr.status || 'NOT_RUN';
+    const engine = ocr.engine || 'NONE';
+    const chars = ocr.charCount ?? 0;
+    const conf = ocr.confidence ? ` • ${Math.round(ocr.confidence)}% conf` : '';
+
+    if (telemetryEl) {
+      telemetryEl.innerHTML = `Status: <strong>${escapeHtml(status)}</strong> • Engine: <code>${escapeHtml(engine)}</code> • ${chars} chars${conf}`;
+    }
+    if (btnOcr && ocrInFlightForId !== item.id) {
+      btnOcr.textContent = status === 'NOT_RUN' ? 'Run Forensic OCR' : (status === 'FAILED' ? 'Retry OCR' : 'Re-run OCR');
+    }
+    if (ocr.rawText && previewWrap && previewPre) {
+      previewPre.textContent = ocr.rawText.slice(0, 2000);
+      previewWrap.style.display = 'block';
+    } else if (previewWrap) {
+      previewWrap.style.display = 'none';
+    }
+    if (ocr.error && bannerEl) {
+      bannerEl.style.display = 'block';
+      bannerEl.style.background = 'rgba(239,68,68,0.12)';
+      bannerEl.style.color = '#B91C1C';
+      bannerEl.textContent = `OCR Notice: ${ocr.error}`;
+    }
+  };
+
+  getEvidenceOcr(item.id)
+    .then((data) => applyOcrPayload(data))
+    .catch((err) => {
+      if (telemetryEl) telemetryEl.textContent = `Status unavailable: ${err.message || 'Error'}`;
+    });
+
+  if (btnOcr) {
+    btnOcr.addEventListener('click', async () => {
+      if (ocrInFlightForId === item.id) return;
+      ocrInFlightForId = item.id;
+      btnOcr.disabled = true;
+      btnOcr.textContent = 'Processing OCR…';
+      if (bannerEl) bannerEl.style.display = 'none';
+
+      try {
+        const res = await triggerOcr(item.id, true);
+        if (bannerEl) {
+          bannerEl.style.display = 'block';
+          const ok = res.success !== false && res.artifact?.status !== 'FAILED';
+          bannerEl.style.background = ok ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)';
+          bannerEl.style.color = ok ? '#047857' : '#B91C1C';
+          bannerEl.textContent = ok
+            ? `OCR completed (${res.artifact?.charCount || 0} chars, ${res.candidateFactsCount || 0} candidate entities extracted).`
+            : `OCR failed: ${res.artifact?.errorMessage || 'Unsupported or unreadable file'}`;
+        }
+        showToast('Forensic OCR finished', res.success !== false ? 'success' : 'error');
+        ocrInFlightForId = null;
+        await selectEvidenceItem(item.id);
+      } catch (err) {
+        if (bannerEl) {
+          bannerEl.style.display = 'block';
+          bannerEl.style.background = 'rgba(239,68,68,0.12)';
+          bannerEl.style.color = '#B91C1C';
+          bannerEl.textContent = `OCR Error: ${err.message || 'Failed to execute OCR'}`;
+        }
+        showToast(err.message || 'OCR execution failed', 'error');
+      } finally {
+        ocrInFlightForId = null;
+        if (btnOcr) {
+          btnOcr.disabled = false;
+          btnOcr.textContent = 'Re-run OCR';
+        }
+      }
+    });
+  }
 }
 
 // ─── 13. Related Tab ──────────────────────────────────────────────────────────

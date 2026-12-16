@@ -4,15 +4,23 @@
 // Prohibits POST, PUT, DELETE to guarantee append-only audit trail immutability
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission } from "@/services/authService";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
-    if (!auth || (!hasPermission(auth.officer.role, "audit:view") && !hasPermission(auth.officer.role, "audit:read"))) {
+    if (!auth) {
+      return Response.json(
+        { error: "Authentication required to access audit logs." },
+        { status: 401 }
+      );
+    }
+    if (!hasPermission(auth.officer.role, "audit:view") && !hasPermission(auth.officer.role, "audit:read")) {
       return Response.json(
         { error: "Access denied: requires audit:view or audit:read permission" },
         { status: 403 }
@@ -20,7 +28,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url);
-    const q = searchParams.get("q")?.toLowerCase();
+    const q = searchParams.get("q")?.trim();
     const moduleFilter = searchParams.get("module");
     const actionFilter = searchParams.get("action");
     const userFilter = searchParams.get("user");
@@ -45,27 +53,67 @@ export async function GET(request: NextRequest) {
     if (resourceFilter && resourceFilter !== "All") {
       where.targetType = resourceFilter;
     }
+    const andClauses: any[] = [];
+    // Department tenancy scoping for non-platform-wide audit viewers (e.g. DEPT_ADMIN, SUPERVISOR)
+    if (!["SYS_ADMIN", "AUDITOR", "ADMIN"].includes(auth.officer.role)) {
+      if (auth.officer.departmentId) {
+        andClauses.push({
+          OR: [
+            { officer: { departmentId: auth.officer.departmentId } },
+            { officerId: auth.officer.id },
+          ],
+        });
+      } else if (auth.officer.jurisdiction) {
+        andClauses.push({
+          OR: [
+            { officer: { jurisdiction: { contains: auth.officer.jurisdiction } } },
+            { officerId: auth.officer.id },
+          ],
+        });
+      } else {
+        andClauses.push({ officerId: auth.officer.id });
+      }
+    }
     if (userFilter && userFilter !== "All Users") {
-      where.OR = [
-        { officerName: { contains: userFilter } },
-        { officerBadge: { contains: userFilter } },
-      ];
+      andClauses.push({
+        OR: [
+          { officerName: { contains: userFilter } },
+          { officerBadge: { contains: userFilter } },
+        ],
+      });
     }
     if (q) {
-      where.OR = [
-        { details: { contains: q } },
-        { officerName: { contains: q } },
-        { officerBadge: { contains: q } },
-        { targetId: { contains: q } },
-        { ipAddress: { contains: q } },
-        { action: { contains: q } },
-        { module: { contains: q } },
-      ];
+      andClauses.push({
+        OR: [
+          { details: { contains: q } },
+          { officerName: { contains: q } },
+          { officerBadge: { contains: q } },
+          { targetId: { contains: q } },
+          { ipAddress: { contains: q } },
+          { action: { contains: q } },
+          { module: { contains: q } },
+        ],
+      });
+    }
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
     if (startDate || endDate) {
       where.timestamp = {};
-      if (startDate) where.timestamp.gte = new Date(startDate);
-      if (endDate) where.timestamp.lte = new Date(endDate);
+      if (startDate) {
+        const d = new Date(startDate);
+        if (isNaN(d.getTime())) {
+          return Response.json({ error: "Invalid startDate parameter" }, { status: 400 });
+        }
+        where.timestamp.gte = d;
+      }
+      if (endDate) {
+        const d = new Date(endDate);
+        if (isNaN(d.getTime())) {
+          return Response.json({ error: "Invalid endDate parameter" }, { status: 400 });
+        }
+        where.timestamp.lte = d;
+      }
     }
 
     const p = prisma as any;
@@ -97,6 +145,8 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 // ─── Immutability Enforcements ───────────────────────────────────────────────

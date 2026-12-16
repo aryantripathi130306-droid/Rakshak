@@ -7,6 +7,7 @@
 // - Complete examination: updates status to EXAMINATION_COMPLETED, records derived findings and facts
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import { authenticateOfficer } from "@/services/authService";
 import {
   startForensicExaminationAsync,
@@ -19,6 +20,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const auth = await authenticateOfficer(request);
@@ -90,4 +92,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

@@ -6,20 +6,24 @@
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCaseLegalIntelligence } from "@/services/legalService";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
-    if (!caseId) {
-      return Response.json({ error: "Missing caseId" }, { status: 400 });
-    }
+    const authCheck = await requireCaseAccess(request, caseId, "read:content", [
+      "legal:view",
+      "legal:read",
+    ]);
+    if (authCheck.error) return authCheck.error;
 
-    const legalData = await getCaseLegalIntelligence(caseId, prisma);
+    const legalData = await getCaseLegalIntelligence(authCheck.caseRecord.id, prisma);
 
     return Response.json(legalData, {
       status: 200,
@@ -38,26 +42,29 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
+    const authCheck = await requireCaseAccess(request, caseId, "write", [
+      "legal:edit",
+      "legal:write",
+    ]);
+    if (authCheck.error) return authCheck.error;
+    const { caseRecord, officer } = authCheck;
+
     const body = await request.json();
     const { act, section, description, relevance, rationale, reviewerName, reviewerNotes } = body;
 
     if (!section || !act) {
       return Response.json({ error: "Missing required fields: act, section" }, { status: 400 });
-    }
-
-    const caseRecord = await prisma.case.findFirst({
-      where: { OR: [{ id: caseId }, { caseNumber: caseId }] },
-    });
-    if (!caseRecord) {
-      return Response.json({ error: "Case not found" }, { status: 404 });
     }
 
     const sectionCode = `${act.replace(/[^a-zA-Z0-9]/g, "_")}_${section.replace(/[^a-zA-Z0-9]/g, "_")}`;
@@ -104,12 +111,15 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
     const { searchParams } = new URL(request.url);
@@ -144,4 +154,6 @@ export async function DELETE(
       { status: 500 }
     );
   }
+
+  });
 }

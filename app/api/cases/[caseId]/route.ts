@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import {
   authenticateOfficer,
@@ -50,6 +51,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   const { caseId } = await params;
 
   try {
@@ -114,6 +116,8 @@ export async function GET(
     console.error(`[GET /api/cases/${caseId}] Error:`, err);
     return Response.json({ error: "Failed to fetch case." }, { status: 500 });
   }
+
+  });
 }
 
 // ─── PATCH /api/cases/:caseId ──────────────────────────────────────────────────
@@ -121,6 +125,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   const { caseId } = await params;
 
   try {
@@ -335,4 +340,6 @@ export async function PATCH(
       { status: 500 }
     );
   }
+
+  });
 }

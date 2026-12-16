@@ -3,6 +3,7 @@
 // GET /api/dossiers/:id — Fetch full dossier record, claims, reviews, and staleness check
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, canAccessDepartmentAsync, hasPermission } from "@/services/authService";
 import { checkDossierStaleness } from "@/lib/dossierGeneration";
@@ -13,6 +14,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth || (!hasPermission(auth.officer.role, "reports:view") && !hasPermission(auth.officer.role, "case:read"))) {
@@ -97,4 +99,6 @@ export async function GET(
     console.error("[GET /api/dossiers/[id]] Error:", err);
     return Response.json({ error: "Failed to fetch dossier details" }, { status: 500 });
   }
+
+  });
 }

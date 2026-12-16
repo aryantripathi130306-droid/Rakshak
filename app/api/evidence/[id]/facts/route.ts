@@ -4,8 +4,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { authenticateOfficer } from "@/services/authService";
-import { canAccessDepartmentAsync } from "@/lib/accessControl";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -13,48 +12,12 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
-    const auth = await authenticateOfficer(request);
-
-    const evidence = await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { sha256Hash: id }],
-      },
-      include: {
-        case: true,
-      },
-    });
-
-    if (!evidence) {
-      return Response.json({ error: `Evidence not found: ${id}` }, { status: 404 });
-    }
-
-    if (auth && auth.officer) {
-      if (auth.officer.status === "SUSPENDED") {
-        return Response.json(
-          { error: "Access denied: Officer account is SUSPENDED." },
-          { status: 403 }
-        );
-      }
-
-      if (evidence.case) {
-        const hasAccess = await canAccessDepartmentAsync(
-          auth.officer,
-          evidence.case.jurisdiction,
-          evidence.case.departmentId,
-          { targetCaseId: evidence.case.id },
-          prisma
-        );
-
-        if (!hasAccess) {
-          return Response.json(
-            { error: "Access denied: Target evidence belongs to another jurisdiction without an active access grant." },
-            { status: 403 }
-          );
-        }
-      }
-    }
+    const authCheck = await requireEvidenceAccess(request, id, "read:metadata");
+    if (authCheck.error) return authCheck.error;
+    const evidence = authCheck.evidence;
 
     const facts = await (prisma as any).extractedFact.findMany({
       where: { evidenceId: evidence.id },
@@ -107,4 +70,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

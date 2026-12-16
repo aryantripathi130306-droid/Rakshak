@@ -10,6 +10,7 @@
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveGraphIntelligence } from "@/services/graphService";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -98,21 +99,23 @@ function getStatutorySections(incidentType: string) {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
 
-    if (!caseId || typeof caseId !== "string") {
-      return Response.json({ error: "Missing or invalid caseId" }, { status: 400 });
-    }
+    const authCheck = await requireCaseAccess(request, caseId, "read:content", [
+      "reports:view",
+      "case:read:content",
+      "case:view",
+    ]);
+    if (authCheck.error) return authCheck.error;
 
     // ── Load case + all related data ──────────────────────────────────────
     const caseRecord = await prisma.case.findFirst({
-      where: {
-        OR: [{ id: caseId }, { caseNumber: caseId }],
-      },
+      where: { id: authCheck.caseRecord.id },
       include: {
         evidence: {
           include: {
@@ -285,4 +288,6 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }

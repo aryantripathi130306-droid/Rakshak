@@ -4,12 +4,14 @@
 // POST /api/reports/scheduled — Add new report schedule
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission } from "@/services/authService";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth || !hasPermission(auth.officer.role, "reports:view")) {
@@ -33,9 +35,12 @@ export async function GET(request: NextRequest) {
     console.error("[GET /api/reports/scheduled] Error:", err);
     return Response.json({ error: "Failed to list schedules" }, { status: 500 });
   }
+
+  });
 }
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth || !hasPermission(auth.officer.role, "reports:generate")) {
@@ -66,4 +71,6 @@ export async function POST(request: NextRequest) {
     console.error("[POST /api/reports/scheduled] Error:", err);
     return Response.json({ error: "Failed to create schedule" }, { status: 500 });
   }
+
+  });
 }

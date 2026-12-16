@@ -5,16 +5,25 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireAuth, withRlsSession } from "@/lib/apiAuth";
+import { getDepartmentScopeFilter } from "@/lib/accessControl";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
+    const authCheck = await requireAuth(request, ["case:view", "evidence:view", "evidence:read:metadata"]);
+    if (authCheck.error) return authCheck.error;
+
     const { searchParams } = new URL(request.url);
     const caseId = searchParams.get("caseId");
     const evidenceId = searchParams.get("evidenceId");
 
-    const where: Record<string, unknown> = {};
+    const deptFilter = getDepartmentScopeFilter(authCheck.officer);
+    const where: Record<string, unknown> = {
+      case: deptFilter,
+    };
 
     if (caseId && caseId !== "ALL") {
       const caseRec = await prisma.case.findFirst({
@@ -106,4 +115,6 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

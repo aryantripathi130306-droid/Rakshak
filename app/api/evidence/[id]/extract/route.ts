@@ -11,29 +11,21 @@ import path from "path";
 import fs from "fs/promises";
 import prisma from "@/lib/prisma";
 import { executeOcrAndEntityExtraction } from "@/services/ocrService";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
 
-    // 1. Verify evidence exists
-    const evidence = await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { sha256Hash: id }],
-      },
-      include: {
-        case: { select: { id: true, caseNumber: true } },
-      },
-    });
-
-    if (!evidence) {
-      return Response.json({ error: `Evidence not found: ${id}` }, { status: 404 });
-    }
+    const authCheck = await requireEvidenceAccess(request, id, "verify");
+    if (authCheck.error) return authCheck.error;
+    const evidence = authCheck.evidence;
 
     // 2. Read the raw file from cold storage
     const storagePath = path.join(process.cwd(), "uploads", "raw", `${evidence.sha256Hash}.bin`);
@@ -95,4 +87,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

@@ -3,15 +3,23 @@
 // POST /api/reports/generate — Generate & persist investigation report
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
-import { authenticateOfficer, hasPermission, logAuditEvent } from "@/services/authService";
+import { authenticateOfficer, hasPermission, canAccessCaseAsync, logAuditEvent } from "@/services/authService";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
-    if (!auth || !hasPermission(auth.officer.role, "reports:generate")) {
+    if (!auth) {
+      return Response.json(
+        { error: "Authentication required to generate reports." },
+        { status: 401 }
+      );
+    }
+    if (!hasPermission(auth.officer.role, "reports:generate") && !hasPermission(auth.officer.role, "report:generate")) {
       return Response.json(
         { error: "Access denied: requires reports:generate permission" },
         { status: 403 }
@@ -38,6 +46,16 @@ export async function POST(request: NextRequest) {
           legalMappings: true,
         },
       });
+      if (!targetCase) {
+        return Response.json({ error: `Case not found: ${caseId}` }, { status: 404 });
+      }
+      const accessCheck = await canAccessCaseAsync(auth.officer, targetCase, "read:content");
+      if (!accessCheck.allowed) {
+        return Response.json(
+          { error: accessCheck.reason || "Access denied: unauthorized case report generation." },
+          { status: 403 }
+        );
+      }
     }
 
     const caseNumber = targetCase?.caseNumber || caseId || "GLOBAL";
@@ -76,6 +94,7 @@ export async function POST(request: NextRequest) {
       sectionsIncluded: sections,
     };
 
+    const serializedMetadata = JSON.stringify(reportPayload);
     const newReport = await p.generatedReport.create({
       data: {
         reportNumber,
@@ -87,12 +106,12 @@ export async function POST(request: NextRequest) {
         status: "COMPLETED",
         outputFormat: outputFormat.toUpperCase(),
         sectionsIncluded: JSON.stringify(sections),
-        fileSizeBytes: 2150000,
-        metadata: JSON.stringify(reportPayload),
+        fileSizeBytes: Buffer.byteLength(serializedMetadata, "utf8"),
+        metadata: serializedMetadata,
       },
     });
 
-    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "103.45.67.89";
+    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || null;
     await logAuditEvent({
       officerId: auth.officer.id,
       officerName: auth.officer.name,
@@ -121,4 +140,6 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }

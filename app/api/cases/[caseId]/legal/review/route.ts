@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireCaseAccess, withRlsSession } from "@/lib/apiAuth";
 
 export const runtime = "nodejs";
 
@@ -11,8 +12,17 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ caseId: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { caseId } = await params;
+    const authCheck = await requireCaseAccess(request, caseId, "write", [
+      "legal:edit",
+      "legal:write",
+      "case:workflow:approve",
+    ]);
+    if (authCheck.error) return authCheck.error;
+    const { caseRecord } = authCheck;
+
     const body = await request.json();
     const { mappingId, sectionCode, status, reviewerName, reviewerNotes, rationale } = body;
 
@@ -28,21 +38,23 @@ export async function POST(
       return Response.json({ error: `Invalid status. Must be one of: ${validStatuses.join(", ")}` }, { status: 400 });
     }
 
-    const caseRecord = await prisma.case.findFirst({
-      where: { OR: [{ id: caseId }, { caseNumber: caseId }] },
-    });
-    if (!caseRecord) {
-      return Response.json({ error: "Case not found" }, { status: 404 });
-    }
-
     const p = prisma as any;
     let updated;
     if (mappingId) {
+      const existing = await p.caseLegalMapping.findFirst({
+        where: { id: mappingId, caseId: caseRecord.id },
+      });
+      if (!existing) {
+        return Response.json(
+          { error: "Legal mapping not found in this case." },
+          { status: 404 }
+        );
+      }
       updated = await p.caseLegalMapping.update({
-        where: { id: mappingId },
+        where: { id: existing.id },
         data: {
           status,
-          reviewerName: reviewerName || "ACP Vikram Singh (Badge #DL-002)",
+          reviewerName: `${authCheck.officer.name} (${authCheck.officer.badgeNumber})`,
           reviewedAt: new Date(),
           reviewerNotes: reviewerNotes !== undefined ? reviewerNotes : undefined,
           rationale: rationale !== undefined ? rationale : undefined,
@@ -58,7 +70,7 @@ export async function POST(
         },
         data: {
           status,
-          reviewerName: reviewerName || "ACP Vikram Singh (Badge #DL-002)",
+          reviewerName: `${authCheck.officer.name} (${authCheck.officer.badgeNumber})`,
           reviewedAt: new Date(),
           reviewerNotes: reviewerNotes !== undefined ? reviewerNotes : undefined,
           rationale: rationale !== undefined ? rationale : undefined,
@@ -74,4 +86,6 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  });
 }

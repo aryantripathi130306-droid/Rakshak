@@ -4,6 +4,7 @@
 // PATCH /api/reports/:id — Update report summary, status, or title
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import prisma from "@/lib/prisma";
 import { authenticateOfficer, hasPermission, canAccessDepartment, canAccessDepartmentAsync, logAuditEvent } from "@/services/authService";
 
@@ -13,6 +14,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const auth = await authenticateOfficer(request);
@@ -183,12 +185,15 @@ export async function GET(
     console.error("[GET /api/reports/[id]] Error:", err);
     return Response.json({ error: "Failed to fetch report details" }, { status: 500 });
   }
+
+  });
 }
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
     const auth = await authenticateOfficer(request);
@@ -258,4 +263,6 @@ export async function PATCH(
     console.error("[PATCH /api/reports/[id]] Error:", err);
     return Response.json({ error: "Failed to update report" }, { status: 500 });
   }
+
+  });
 }

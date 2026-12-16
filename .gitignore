@@ -48,6 +48,9 @@ next-env.d.ts
 # uploads & evidence cold storage (never push binary exhibits to GitHub)
 uploads/raw/*
 !uploads/raw/.gitkeep
+uploads/synthetic_demo_presentation/
+uploads/synthetic_demo/
+uploads/p*_test_*/
 
 # ephemeral test databases & sqlite journals
 prisma/*.db
@@ -57,5 +60,12 @@ prisma/*.db
 *.db-shm
 *.sqlite-journal
 
-# temporary test fixtures & sandboxes
+# temporary test fixtures, logs, & local agent/scratch artifacts
 /temp_*
+/scratch/
+.gemini/
+*.log
+
+# local Antigravity Gravitas skill installation (preserve project .agents/ files)
+.agents/skills/gravitas/
+skills-lock.json

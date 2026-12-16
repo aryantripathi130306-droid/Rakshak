@@ -11,6 +11,7 @@
 // 6. Return UploadResponse
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
+import { withRlsSession } from "@/lib/apiAuth";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import {
@@ -20,7 +21,8 @@ import {
   webReadableToBuffer,
 } from "@/lib/crypto";
 import { isValidSha256 } from "@/lib/crypto";
-import prisma from "@/lib/prisma";
+import prisma, { basePrisma } from "@/lib/prisma";
+import { withTenantContext } from "@/lib/tenantContext";
 import {
   extractEmailMetadata,
   extractImageMetadata,
@@ -72,6 +74,7 @@ function inferEvidenceCategory(fileName: string, mimeType: string): string {
 }
 
 export async function POST(request: NextRequest) {
+  return await withRlsSession(request, async () => {
   try {
     const auth = await authenticateOfficer(request);
     if (!auth) {
@@ -278,10 +281,20 @@ export async function POST(request: NextRequest) {
       ipAddress: ip,
     });
 
-    // ── 8. Async extraction worker (fire-and-forget, non-blocking) ─────────
-    runExtractionWorker(fileBuffer, mimeType, safeBaseName, category, evidence.id, caseRecord.id, serverHash).catch(
-      (err) => console.error("[ExtractionWorker] Failed:", err)
-    );
+    // ── 8. Async extraction worker (fire-and-forget, non-blocking, own RLS tx) ──
+    const bgOfficerId = auth.officer.id;
+    const bgDeptId = auth.officer.departmentId || (["SYS_ADMIN", "ADMIN"].includes(auth.officer.role) ? "*" : "");
+    const bgToken = auth.token;
+    setImmediate(() => {
+      if (!bgDeptId) return;
+      withTenantContext(
+        basePrisma,
+        { officerId: bgOfficerId, departmentId: bgDeptId, sessionToken: bgToken },
+        async () => {
+          await runExtractionWorker(fileBuffer, mimeType, safeBaseName, category, evidence.id, caseRecord.id, serverHash);
+        }
+      ).catch((err) => console.error("[ExtractionWorker] Failed:", err));
+    });
 
     // ── 9. Return success payload ──────────────────────────────────────────
     const responsePayload = {
@@ -316,6 +329,8 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

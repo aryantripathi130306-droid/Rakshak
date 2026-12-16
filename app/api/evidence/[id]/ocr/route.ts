@@ -5,7 +5,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { authenticateOfficer, logAuditEvent } from "@/services/authService";
+import { logAuditEvent } from "@/services/authService";
+import { requireEvidenceAccess, withRlsSession } from "@/lib/apiAuth";
 import { executeSecureOcrJob } from "@/lib/ocrPipeline";
 import { extractCandidateFactsFromText, persistCandidateFactsAsync } from "@/lib/factExtraction";
 
@@ -15,31 +16,12 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
-    const auth = await authenticateOfficer(request);
-
-    const evidence = await prisma.evidence.findFirst({
-      where: {
-        OR: [{ id }, { sha256Hash: id }],
-      },
-      include: {
-        case: true,
-      },
-    });
-
-    if (!evidence) {
-      return Response.json({ error: `Evidence not found: ${id}` }, { status: 404 });
-    }
-
-    if (auth && auth.officer) {
-      if (auth.officer.status === "SUSPENDED") {
-        return Response.json(
-          { error: "Access denied: Officer account is SUSPENDED." },
-          { status: 403 }
-        );
-      }
-    }
+    const authCheck = await requireEvidenceAccess(request, id, "read:metadata");
+    if (authCheck.error) return authCheck.error;
+    const evidence = authCheck.evidence;
 
     // Fetch latest ExtractedTextArtifact
     const artifact = await (prisma as any).extractedTextArtifact.findFirst({
@@ -106,36 +88,26 @@ export async function GET(
       { status: 500 }
     );
   }
+
+  });
 }
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return await withRlsSession(request, async () => {
   try {
     const { id } = await params;
-    const auth = await authenticateOfficer(request);
+    const authCheck = await requireEvidenceAccess(request, id, "verify");
+    if (authCheck.error) return authCheck.error;
+    const { officer } = authCheck;
 
-    let callerId = "system_officer";
-    let callerRole = "INVESTIGATOR";
-    let callerDeptId = "dept_default";
-    let callerBadge = "DL-002";
-    let isSuspended = false;
-
-    if (auth && auth.officer) {
-      callerId = auth.officer.id;
-      callerRole = auth.officer.role;
-      callerDeptId = auth.officer.departmentId || "dept_default";
-      callerBadge = auth.officer.badgeNumber || "DL-002";
-      isSuspended = auth.officer.status === "SUSPENDED";
-    }
-
-    if (isSuspended) {
-      return Response.json(
-        { error: "Access denied: Officer account is SUSPENDED. Active account required." },
-        { status: 403 }
-      );
-    }
+    const callerId = officer.id;
+    const callerRole = officer.role;
+    const callerDeptId = officer.departmentId || officer.jurisdiction || "";
+    const callerBadge = officer.badgeNumber;
+    const isSuspended = officer.status === "SUSPENDED";
 
     const body = await request.json().catch(() => ({}));
     const forceReprocess = Boolean(body.forceReprocess);
@@ -173,10 +145,10 @@ export async function POST(
       insertedCount = await persistCandidateFactsAsync(candidateFacts, prisma);
     }
 
-    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "127.0.0.1";
+    const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || null;
     await logAuditEvent({
       officerId: callerId,
-      officerName: auth?.officer?.name || "Inspector Rajesh Kumar",
+      officerName: officer.name,
       officerBadge: callerBadge,
       action: "OCR_EXTRACTION",
       module: "Evidence",
@@ -220,4 +192,6 @@ export async function POST(
       { status }
     );
   }
+
+  });
 }

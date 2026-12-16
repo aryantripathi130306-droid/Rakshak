@@ -65,3 +65,7 @@ prisma/*.db
 /scratch/
 .gemini/
 *.log
+
+# local Antigravity Gravitas skill installation (preserve project .agents/ files)
+.agents/skills/gravitas/
+skills-lock.json
